@@ -1,0 +1,74 @@
+<Window x:Class="Orbit.App.TrayMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        mc:Ignorable="d"
+        Title="" Width="135" Height="55"
+        WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True"
+        WindowStartupLocation="Manual"
+        Deactivated="OnDeactivated" KeyDown="OnKeyDown">
+
+    <!-- 1:1 port of Figma node 780:12 ("Loading" — tray context menu): 135x55, #101114 card,
+         a 111x1 #202122 divider at the vertical midline, Manrope SemiBold 13px #8A8C8E labels.
+         Figma's exported metadata reports a 2.544 corner radius, but that's an export artifact
+         of a scaled component instance — visually the design uses the same soft rounding as the
+         rest of the app's chrome (main window, cards), so this uses that 8px radius instead. -->
+    <Window.Resources>
+        <!-- Deliberately no Foreground/FontSize setter here — those are set as LOCAL values on
+             each label's own TextBlock below. App.xaml has a global implicit TargetType=TextBlock
+             style that force-sets Foreground to the bright primary text color; a Style setter on
+             this Button would lose to that global style once Button.Content auto-wraps a plain
+             string in a TextBlock, since inherited values sit below Style setters in WPF's
+             property-value precedence. A local value on the TextBlock itself outranks both. -->
+        <Style x:Key="TrayMenuItemStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource CardBackgroundBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{StaticResource AppBackgroundBrush}" CornerRadius="8">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" Opacity="0.45" BlurRadius="14" ShadowDepth="0" />
+        </Border.Effect>
+        <!-- Border doesn't clip child content to its own CornerRadius, so the square hover
+             highlight on the top row would otherwise poke out past the rounded corners. -->
+        <Border.Clip>
+            <RectangleGeometry Rect="0,0,135,55" RadiusX="8" RadiusY="8" />
+        </Border.Clip>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="27" />
+                <RowDefinition Height="28" />
+            </Grid.RowDefinitions>
+
+            <Button Grid.Row="0" Style="{StaticResource TrayMenuItemStyle}" Click="OnOpenClick">
+                <TextBlock Text="Open Orbit" Foreground="{StaticResource TextMutedBrush}"
+                           FontFamily="{StaticResource ManropeSemiBoldFontFamily}" FontSize="13" />
+            </Button>
+            <Rectangle Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                       Height="1" Width="111" Fill="{StaticResource RailBackgroundBrush}" />
+            <Button Grid.Row="1" Style="{StaticResource TrayMenuItemStyle}" Click="OnExitClick">
+                <TextBlock Text="Exit" Foreground="{StaticResource TextMutedBrush}"
+                           FontFamily="{StaticResource ManropeSemiBoldFontFamily}" FontSize="13" />
+            </Button>
+        </Grid>
+    </Border>
+</Window>

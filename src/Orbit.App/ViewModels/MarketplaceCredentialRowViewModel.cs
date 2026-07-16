@@ -1,0 +1,132 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Orbit.Core;
+using Orbit.Data;
+using Orbit.Security;
+
+namespace Orbit.App.ViewModels;
+
+public enum CredentialStatus { NotConfigured, Testing, Connected, Failed }
+
+/// <summary>One row in the API Credentials page: a marketplace's key entry, save/remove/test
+/// actions, and connection status. Test checks whatever is currently typed (unsaved) first, so
+/// you don't have to Save before finding out if a key works — it only falls back to the saved
+/// key when the input field is empty.</summary>
+public partial class MarketplaceCredentialRowViewModel : ObservableObject
+{
+    private readonly SecretVault _vault;
+    private readonly string _secretKey;
+    private readonly Func<string?, CancellationToken, Task<(bool Success, string Message)>> _testAsync;
+    private readonly ActivityLogRepository _activityLog;
+
+    public Marketplace Marketplace { get; }
+    public string DisplayName { get; }
+    public string LogoAsset { get; }
+    public string PlaceholderHint { get; }
+
+    [ObservableProperty] private string _keyInput = "";
+    [ObservableProperty] private string _maskedKey = "";
+    [ObservableProperty] private CredentialStatus _status = CredentialStatus.NotConfigured;
+    [ObservableProperty] private string _statusMessage = "Not configured yet.";
+
+    public string StatusIconAsset => Status switch
+    {
+        CredentialStatus.Testing => "/Assets/Icons/ApiStatus/waiting.svg",
+        CredentialStatus.Connected => "/Assets/Icons/ApiStatus/connected.svg",
+        CredentialStatus.Failed => "/Assets/Icons/ApiStatus/disconnected.svg",
+        _ => "/Assets/Icons/ApiStatus/not-configured.svg",
+    };
+
+    public string PlaceholderOrMaskedText => string.IsNullOrEmpty(MaskedKey) ? PlaceholderHint : MaskedKey;
+
+    public MarketplaceCredentialRowViewModel(
+        Marketplace marketplace,
+        string displayName,
+        string logoAsset,
+        string secretKey,
+        SecretVault vault,
+        ActivityLogRepository activityLog,
+        Func<string?, CancellationToken, Task<(bool Success, string Message)>> testAsync,
+        string placeholderHint = "API Key...")
+    {
+        Marketplace = marketplace;
+        DisplayName = displayName;
+        LogoAsset = logoAsset;
+        PlaceholderHint = placeholderHint;
+        _secretKey = secretKey;
+        _vault = vault;
+        _activityLog = activityLog;
+        _testAsync = testAsync;
+
+        RefreshMaskedKey();
+    }
+
+    partial void OnStatusChanged(CredentialStatus value) => OnPropertyChanged(nameof(StatusIconAsset));
+
+    private void RefreshMaskedKey()
+    {
+        MaskedKey = _vault.GetMaskedPreview(_secretKey) ?? "";
+        OnPropertyChanged(nameof(PlaceholderOrMaskedText));
+    }
+
+    [RelayCommand]
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(KeyInput)) return;
+        _vault.SetSecret(_secretKey, KeyInput.Trim());
+        KeyInput = "";
+        Status = CredentialStatus.NotConfigured;
+        StatusMessage = "Saved — not tested yet.";
+        RefreshMaskedKey();
+        await _activityLog.LogAsync(ActivityEventType.SettingsChanged, $"{DisplayName} API key saved.");
+    }
+
+    [RelayCommand]
+    private async Task RemoveAsync()
+    {
+        _vault.RemoveSecret(_secretKey);
+        Status = CredentialStatus.NotConfigured;
+        StatusMessage = "Not configured yet.";
+        RefreshMaskedKey();
+        await _activityLog.LogAsync(ActivityEventType.SettingsChanged, $"{DisplayName} API key removed.");
+    }
+
+    [RelayCommand]
+    private async Task TestAsync()
+    {
+        // Prefer whatever's currently typed (unsaved) so a key can be checked before committing
+        // it — only fall back to the saved key when the input is empty.
+        var candidate = string.IsNullOrWhiteSpace(KeyInput) ? null : KeyInput.Trim();
+        var testingUnsaved = candidate is not null;
+
+        if (candidate is null && !_vault.HasSecret(_secretKey))
+        {
+            Status = CredentialStatus.Failed;
+            StatusMessage = "No API key saved yet — type or save one first.";
+            return;
+        }
+
+        Status = CredentialStatus.Testing;
+        StatusMessage = testingUnsaved ? "Testing unsaved key..." : "Testing saved key...";
+
+        try
+        {
+            var (success, message) = await _testAsync(candidate, CancellationToken.None);
+            Status = success ? CredentialStatus.Connected : CredentialStatus.Failed;
+            StatusMessage = message;
+
+            if (!success)
+            {
+                await _activityLog.LogAsync(ActivityEventType.MarketplaceLimitationEncountered,
+                    $"{DisplayName} connection test failed: {message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = CredentialStatus.Failed;
+            StatusMessage = $"Test failed: {ex.Message}";
+            await _activityLog.LogAsync(ActivityEventType.MarketplaceLimitationEncountered,
+                $"{DisplayName} connection test threw an error: {ex.Message}");
+        }
+    }
+}

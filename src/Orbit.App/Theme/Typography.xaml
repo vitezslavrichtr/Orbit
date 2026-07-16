@@ -1,0 +1,32 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!--
+        Manrope (bundled under Assets/Fonts), the genuine static-weight files the project
+        owner supplied at Font/Manrope/Manrope-SemiBold.ttf and Manrope-ExtraBold.ttf. Only
+        two weights are used app-wide: SemiBold (default body/UI text) and ExtraBold
+        (headings, big numbers, buttons) — no other weight is used anywhere. The app briefly
+        used Funnel Sans in between; the project owner asked to go back to Manrope.
+
+        IMPORTANT WPF gotcha: many multi-weight font families carry the SAME typographic
+        family name (name ID 16) across weights, differing only by subfamily — WPF groups
+        same-typographic-family files together, so "#Family SemiBold" / "#Family ExtraBold"
+        can fail to resolve and WPF silently falls back to a system font with no error (bit
+        this project once with the stock Manrope files). To avoid that WITHOUT altering a
+        single glyph, each file's name table is rewritten (fonttools, name IDs 1/4/6/16 ->
+        a unique family, 17 -> "Regular") so each is a standalone family WPF can resolve by
+        name. The outlines are byte-for-byte the genuine Manrope. Do NOT set FontWeight at
+        usage sites — each file is a single-face family; synthetic bold would double-embolden.
+    -->
+    <FontFamily x:Key="ManropeSemiBoldFontFamily">./Assets/Fonts/#Manrope SemiBold</FontFamily>
+    <FontFamily x:Key="ManropeExtraBoldFontFamily">./Assets/Fonts/#Manrope ExtraBold</FontFamily>
+
+    <sys:Double x:Key="FontSizeDisplay">65</sys:Double>
+    <sys:Double x:Key="FontSizeHeading">22</sys:Double>
+    <sys:Double x:Key="FontSizeSubheading">17</sys:Double>
+    <sys:Double x:Key="FontSizeBody">14</sys:Double>
+    <sys:Double x:Key="FontSizeCaption">12</sys:Double>
+    <sys:Double x:Key="FontSizeLabel">11</sys:Double>
+
+</ResourceDictionary>

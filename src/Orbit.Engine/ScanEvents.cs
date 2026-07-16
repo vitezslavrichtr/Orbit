@@ -1,0 +1,32 @@
+using Orbit.Core;
+using Orbit.Data;
+
+namespace Orbit.Engine;
+
+public sealed class ListingEvaluatedEventArgs(Listing listing, MarketReference reference, ProfitBreakdown profit, bool matchedFilter) : EventArgs
+{
+    public Listing Listing { get; } = listing;
+    public MarketReference Reference { get; } = reference;
+    public ProfitBreakdown Profit { get; } = profit;
+    public bool MatchedFilter { get; } = matchedFilter;
+}
+
+public sealed class PurchaseEventArgs(PurchaseEntity purchase, string? reason = null) : EventArgs
+{
+    public PurchaseEntity Purchase { get; } = purchase;
+    public string? Reason { get; } = reason;
+}
+
+public sealed class ScanCompletedEventArgs(int listingsScanned, int matched, int purchased, DateTimeOffset completedAt) : EventArgs
+{
+    public int ListingsScanned { get; } = listingsScanned;
+    public int Matched { get; } = matched;
+    public int Purchased { get; } = purchased;
+    public DateTimeOffset CompletedAt { get; } = completedAt;
+}
+
+public sealed class ScanErrorEventArgs(string message, Exception? exception) : EventArgs
+{
+    public string Message { get; } = message;
+    public Exception? Exception { get; } = exception;
+}

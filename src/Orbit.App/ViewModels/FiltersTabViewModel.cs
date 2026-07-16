@@ -1,0 +1,240 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Orbit.App.Services;
+using Orbit.Core;
+using Orbit.Data;
+using Orbit.Engine;
+
+namespace Orbit.App.ViewModels;
+
+public sealed class BlacklistEntryDisplay(BlacklistEntity entity)
+{
+    public int Id => entity.Id;
+    public string Name => entity.SkinNameOrAssetId;
+    public string AddedLabel => entity.AddedAtUtc.ToLocalTime().ToString("MMM d", CultureInfo.InvariantCulture);
+}
+
+public sealed class WearOption(SkinWear wear, string label) : ObservableObject
+{
+    public SkinWear Wear { get; } = wear;
+    public string Label { get; } = label;
+    private bool _isSelected;
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+}
+
+public sealed class MarketplaceOption(Marketplace marketplace) : ObservableObject
+{
+    public Marketplace Marketplace { get; } = marketplace;
+    public string Label => Marketplace.ToString();
+    private bool _isSelected;
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+}
+
+public partial class FiltersTabViewModel : ObservableObject
+{
+    private readonly AppSettingsService _settingsService;
+    private readonly BlacklistRepository _blacklist;
+    private readonly SkinCatalogService _skinCatalog;
+    private bool _suppressSuggestions;
+
+    public ObservableCollection<BlacklistEntryDisplay> BlacklistEntries { get; } = [];
+    public ObservableCollection<string> PresetNames { get; } = [];
+    public ObservableCollection<SkinCatalogEntry> BlacklistSuggestions { get; } = [];
+
+    [ObservableProperty] private string _newBlacklistEntry = "";
+    [ObservableProperty] private string _newPresetName = "";
+    [ObservableProperty] private bool _isSuggestionsOpen;
+
+    [ObservableProperty] private string? _minPrice;
+    [ObservableProperty] private string? _maxPrice;
+    [ObservableProperty] private string? _minProfit;
+    [ObservableProperty] private string? _minProfitPercent;
+    [ObservableProperty] private string? _minLiquidity;
+    [ObservableProperty] private string? _skinNameContains;
+    [ObservableProperty] private string _saveStatus = "";
+
+    public List<WearOption> Wears { get; } =
+    [
+        new(SkinWear.FactoryNew, "FN"),
+        new(SkinWear.MinimalWear, "MW"),
+        new(SkinWear.FieldTested, "FT"),
+        new(SkinWear.WellWorn, "WW"),
+        new(SkinWear.BattleScarred, "BS"),
+    ];
+
+    // Only marketplaces the app can actually scan listings from. Price aggregators
+    // (PriceEmpire) and not-yet-integrated shops don't belong in the filter.
+    public List<MarketplaceOption> Marketplaces { get; } = [new(Marketplace.CSFloat)];
+
+    public FiltersTabViewModel(AppSettingsService settingsService, BlacklistRepository blacklist, SkinCatalogService skinCatalog)
+    {
+        _settingsService = settingsService;
+        _blacklist = blacklist;
+        _skinCatalog = skinCatalog;
+        _skinCatalog.EnsureLoading();
+        LoadFromSettings();
+        _ = RefreshBlacklistAsync();
+        _ = RefreshPresetsAsync();
+
+        // Settings can change outside this tab (settings import) — reload the fields so the
+        // form never shows stale values.
+        _settingsService.SettingsChanged += (_, _) =>
+            System.Windows.Application.Current.Dispatcher.Invoke(LoadFromSettings);
+    }
+
+    private async Task RefreshPresetsAsync()
+    {
+        var presets = await _settingsService.GetFilterPresetsAsync();
+        System.Windows.Application.Current.Dispatcher.Invoke(() =>
+        {
+            PresetNames.Clear();
+            foreach (var name in presets.Keys.OrderBy(n => n)) PresetNames.Add(name);
+        });
+    }
+
+    [RelayCommand]
+    private async Task SavePresetAsync()
+    {
+        var name = NewPresetName.Trim();
+        if (name.Length == 0) return;
+
+        var presets = await _settingsService.GetFilterPresetsAsync();
+        presets[name] = BuildCriteriaFromFields();
+        await _settingsService.SaveFilterPresetsAsync(presets);
+        NewPresetName = "";
+        await RefreshPresetsAsync();
+        SaveStatus = $"Preset \"{name}\" saved.";
+    }
+
+    /// <summary>Loading a preset applies it immediately — one click to switch strategies.</summary>
+    [RelayCommand]
+    private async Task LoadPresetAsync(string name)
+    {
+        var presets = await _settingsService.GetFilterPresetsAsync();
+        if (!presets.TryGetValue(name, out var criteria)) return;
+
+        await _settingsService.SaveFilterCriteriaAsync(criteria);
+        LoadFromSettings();
+        SaveStatus = $"Preset \"{name}\" applied.";
+    }
+
+    [RelayCommand]
+    private async Task DeletePresetAsync(string name)
+    {
+        var presets = await _settingsService.GetFilterPresetsAsync();
+        if (!presets.Remove(name)) return;
+        await _settingsService.SaveFilterPresetsAsync(presets);
+        await RefreshPresetsAsync();
+        SaveStatus = $"Preset \"{name}\" deleted.";
+    }
+
+    private async Task RefreshBlacklistAsync()
+    {
+        var entries = await _blacklist.GetAllAsync();
+        System.Windows.Application.Current.Dispatcher.Invoke(() =>
+        {
+            BlacklistEntries.Clear();
+            foreach (var e in entries) BlacklistEntries.Add(new BlacklistEntryDisplay(e));
+        });
+    }
+
+    /// <summary>Live autocomplete against the skin catalog as the user types.</summary>
+    partial void OnNewBlacklistEntryChanged(string value)
+    {
+        if (_suppressSuggestions) return;
+
+        var results = _skinCatalog.Search(value.Trim());
+        BlacklistSuggestions.Clear();
+        foreach (var r in results) BlacklistSuggestions.Add(r);
+        IsSuggestionsOpen = BlacklistSuggestions.Count > 0;
+    }
+
+    [RelayCommand]
+    private void SelectSuggestion(SkinCatalogEntry entry)
+    {
+        // Fill the input without re-triggering the dropdown for the exact match.
+        _suppressSuggestions = true;
+        NewBlacklistEntry = entry.Name;
+        _suppressSuggestions = false;
+        IsSuggestionsOpen = false;
+        BlacklistSuggestions.Clear();
+    }
+
+    [RelayCommand]
+    private async Task AddBlacklistEntryAsync()
+    {
+        var value = NewBlacklistEntry.Trim();
+        if (value.Length == 0) return;
+        await _blacklist.AddAsync(value, reason: null);
+        _suppressSuggestions = true;
+        NewBlacklistEntry = "";
+        _suppressSuggestions = false;
+        IsSuggestionsOpen = false;
+        BlacklistSuggestions.Clear();
+        await RefreshBlacklistAsync();
+    }
+
+    [RelayCommand]
+    private async Task RemoveBlacklistEntryAsync(int id)
+    {
+        await _blacklist.RemoveAsync(id);
+        await RefreshBlacklistAsync();
+    }
+
+    private void LoadFromSettings()
+    {
+        // FilterCriteria's own defaults already hold the recommended values, so whatever comes
+        // back here — default or previously saved — is genuinely what's active, no separate
+        // "nothing saved yet" case needed.
+        var f = _settingsService.FilterCriteria;
+        MinPrice = f.MinPrice?.ToString();
+        MaxPrice = f.MaxPrice?.ToString();
+        MinProfit = f.MinProfit?.ToString();
+        MinProfitPercent = f.MinProfitPercent?.ToString();
+        MinLiquidity = f.MinLiquidity?.ToString();
+        SkinNameContains = f.SkinNameContains;
+
+        foreach (var w in Wears) w.IsSelected = f.Wears?.Contains(w.Wear) ?? false;
+        foreach (var m in Marketplaces) m.IsSelected = f.Marketplaces?.Contains(m.Marketplace) ?? (m.Marketplace == Marketplace.CSFloat);
+    }
+
+    /// <summary>Testing-friendly starting point: $1–$100 items at ≥5% profit on CSFloat,
+    /// all wears. The user still has to press Save for these to take effect.</summary>
+    [RelayCommand]
+    private void ApplyRecommended()
+    {
+        MinPrice = "1";
+        MaxPrice = "100";
+        MinProfit = null;
+        MinProfitPercent = "5";
+        MinLiquidity = null;
+        SkinNameContains = null;
+        foreach (var w in Wears) w.IsSelected = false;
+        foreach (var m in Marketplaces) m.IsSelected = m.Marketplace == Marketplace.CSFloat;
+        SaveStatus = "Recommended values loaded — press Save to apply.";
+    }
+
+    private FilterCriteria BuildCriteriaFromFields() => new()
+    {
+        MinPrice = ParseDecimal(MinPrice),
+        MaxPrice = ParseDecimal(MaxPrice),
+        MinProfit = ParseDecimal(MinProfit),
+        MinProfitPercent = ParseDecimal(MinProfitPercent),
+        MinLiquidity = ParseInt(MinLiquidity),
+        SkinNameContains = string.IsNullOrWhiteSpace(SkinNameContains) ? null : SkinNameContains,
+        Wears = Wears.Where(w => w.IsSelected).Select(w => w.Wear).ToList(),
+        Marketplaces = Marketplaces.Where(m => m.IsSelected).Select(m => m.Marketplace).ToList(),
+    };
+
+    [RelayCommand]
+    private async Task SaveAsync()
+    {
+        await _settingsService.SaveFilterCriteriaAsync(BuildCriteriaFromFields());
+        SaveStatus = "Saved.";
+    }
+
+    private static decimal? ParseDecimal(string? s) => decimal.TryParse(s, out var v) ? v : null;
+    private static int? ParseInt(string? s) => int.TryParse(s, out var v) ? v : null;
+}

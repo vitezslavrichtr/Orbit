@@ -1,0 +1,79 @@
+using Orbit.Core;
+
+namespace Orbit.Data;
+
+// NOTE: timestamps use DateTime (UTC) rather than DateTimeOffset because the SQLite
+// EF Core provider cannot translate ORDER BY / comparisons over DateTimeOffset columns.
+
+public sealed class ScanSnapshotEntity
+{
+    public int Id { get; set; }
+    public Marketplace Marketplace { get; set; }
+    public string AssetId { get; set; } = "";
+    public string SkinName { get; set; } = "";
+    public SkinWear Wear { get; set; }
+    public double? Float { get; set; }
+    public bool StatTrak { get; set; }
+    public bool Souvenir { get; set; }
+    public decimal ListedPrice { get; set; }
+    public string Currency { get; set; } = "USD";
+    public decimal EstimatedSellPrice { get; set; }
+    public decimal SellingFees { get; set; }
+    public decimal Profit { get; set; }
+    public decimal ProfitPercent { get; set; }
+    public int LiquiditySampleSize { get; set; }
+    public DateTime ScanTimeUtc { get; set; }
+}
+
+public sealed class PriceHistoryEntity
+{
+    public int Id { get; set; }
+    public string SkinName { get; set; } = "";
+    public SkinWear Wear { get; set; }
+    public decimal MedianPrice { get; set; }
+    public decimal? RecentSalePrice { get; set; }
+    public int SampleSize { get; set; }
+    public string SourcesCsv { get; set; } = "";
+    public DateTime LastUpdatedUtc { get; set; }
+}
+
+public sealed class PurchaseEntity
+{
+    public int Id { get; set; }
+    public string AssetId { get; set; } = "";
+    /// <summary>The marketplace's own listing id (e.g. CSFloat listing id), needed to execute a
+    /// deferred Live+Confirmation purchase without re-fetching the original scan result.</summary>
+    public string ListingId { get; set; } = "";
+    public Marketplace Marketplace { get; set; }
+    public string SkinName { get; set; } = "";
+    public decimal PurchasePrice { get; set; }
+    public decimal EstimatedSellPrice { get; set; }
+    public decimal ExpectedProfit { get; set; }
+    public decimal ExpectedProfitPercent { get; set; }
+    public TradeMode TradeMode { get; set; }
+    public PurchaseStatus Status { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime? CompletedAtUtc { get; set; }
+}
+
+public sealed class ActivityLogEntity
+{
+    public int Id { get; set; }
+    public DateTime TimestampUtc { get; set; }
+    public ActivityEventType EventType { get; set; }
+    public string Message { get; set; } = "";
+}
+
+public sealed class BlacklistEntity
+{
+    public int Id { get; set; }
+    public string SkinNameOrAssetId { get; set; } = "";
+    public string? Reason { get; set; }
+    public DateTime AddedAtUtc { get; set; }
+}
+
+public sealed class SettingEntity
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
+}

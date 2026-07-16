@@ -1,0 +1,19 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+
+## Rider / VS
+.vs/
+.idea/
+
+## Publish output
+publish/
+/Orbit.exe
+
+## Local data (never commit user secrets or scan DB)
+*.db
+*.db-shm
+*.db-wal
+secrets.dat

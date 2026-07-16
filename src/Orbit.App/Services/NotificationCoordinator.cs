@@ -1,0 +1,171 @@
+using System.Windows.Threading;
+using Orbit.Core;
+using Orbit.Engine;
+
+namespace Orbit.App.Services;
+
+/// <summary>
+/// Listens to scan-engine events and routes them to Windows notifications, sound alerts, and
+/// the Discord webhook, according to the user's notification settings. Desktop notifications
+/// are delivered via a tray NotifyIcon balloon — on Windows 10+ these render as standard toast
+/// notifications in the Action Center, with no packaging identity required. All Discord sends
+/// are fire-and-forget: the webhook can never slow down or break the scan loop.
+///
+/// This also owns the tray icon's minimize-to-tray behavior: closing the main window hides it
+/// instead of exiting (so the background scanner keeps running), left-clicking the tray icon
+/// restores it, and right-clicking shows a custom <see cref="TrayMenuWindow"/> — styled 1:1 from
+/// the Figma tray-menu design — with the only real way to quit.
+/// </summary>
+public sealed class NotificationCoordinator : IDisposable
+{
+    private readonly AppSettingsService _settings;
+    private readonly DiscordWebhookService _discord;
+    private readonly Dispatcher _dispatcher;
+    private readonly System.Windows.Forms.NotifyIcon _trayIcon;
+
+    // A permissive filter can match dozens of listings per scan, and a broken marketplace can
+    // error on every cycle; without cooldowns both become walls of alerts and a rate-limited
+    // webhook. One alert per window, per category.
+    private static readonly TimeSpan OpportunityCooldown = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ApiErrorCooldown = TimeSpan.FromSeconds(60);
+    private DateTime _lastOpportunityAlertUtc = DateTime.MinValue;
+    private DateTime _lastApiErrorAlertUtc = DateTime.MinValue;
+
+    /// <summary>Raised when the user left-clicks the tray icon or picks "Open Orbit" — the
+    /// window should be restored and brought to the front.</summary>
+    public event EventHandler? OpenRequested;
+
+    /// <summary>Raised when the user picks "Exit" from the tray context menu — the app should
+    /// actually shut down rather than hide.</summary>
+    public event EventHandler? ExitRequested;
+
+    public NotificationCoordinator(ScanEngine engine, AppSettingsService settings, DiscordWebhookService discord)
+    {
+        _settings = settings;
+        _discord = discord;
+        _dispatcher = Dispatcher.CurrentDispatcher;
+
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = LoadAppIcon(),
+            Text = "Orbit",
+            Visible = true,
+        };
+        // No ContextMenuStrip: the native menu can't reproduce the Figma design (rounded card,
+        // custom divider, Manrope type), so right-click opens a borderless WPF popup instead. A
+        // left click restores the window, matching the Discord/Steam-style tray convention.
+        _trayIcon.MouseUp += (_, args) =>
+        {
+            if (args.Button == System.Windows.Forms.MouseButtons.Left) OpenRequested?.Invoke(this, EventArgs.Empty);
+            else if (args.Button == System.Windows.Forms.MouseButtons.Right) ShowTrayMenu();
+        };
+
+        engine.ListingEvaluated += OnListingEvaluated;
+        engine.PurchaseOccurred += OnPurchaseOccurred;
+        engine.ScanError += OnScanError;
+    }
+
+    private void ShowTrayMenu() => _dispatcher.Invoke(() =>
+    {
+        var menu = new TrayMenuWindow();
+        menu.OpenClicked += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
+        menu.ExitClicked += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
+        menu.ShowNearCursor();
+    });
+
+    private static System.Drawing.Icon LoadAppIcon()
+    {
+        var resource = System.Windows.Application.GetResourceStream(
+            new Uri("pack://application:,,,/Assets/Icon/orbit.ico"));
+        return new System.Drawing.Icon(resource!.Stream);
+    }
+
+    private void OnListingEvaluated(object? sender, ListingEvaluatedEventArgs e)
+    {
+        if (!e.MatchedFilter) return;
+
+        var now = DateTime.UtcNow;
+        if (now - _lastOpportunityAlertUtc < OpportunityCooldown) return;
+        _lastOpportunityAlertUtc = now;
+
+        if (_settings.ScanSettings.NotifyOnMatch)
+        {
+            ShowToast("Opportunity found",
+                $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
+                playSound: false);
+        }
+
+        _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit);
+    }
+
+    private void OnPurchaseOccurred(object? sender, PurchaseEventArgs e)
+    {
+        var p = e.Purchase;
+
+        switch (p.Status)
+        {
+            case PurchaseStatus.PendingConfirmation:
+                ShowToast("Approval needed",
+                    $"{p.SkinName} for {p.PurchasePrice:0.00} — open Orbit to approve", playSound: true);
+                _ = _discord.NotifyPendingApprovalAsync(p);
+                break;
+
+            case PurchaseStatus.Filled:
+                ShowToast("Purchase complete",
+                    $"Bought {p.SkinName} for {p.PurchasePrice:0.00}", playSound: true);
+                _ = _discord.NotifyPurchaseCompletedAsync(p, simulated: false);
+                break;
+
+            case PurchaseStatus.SimulatedFilled:
+                ShowToast("Simulated purchase",
+                    $"[SIM] Bought {p.SkinName} for {p.PurchasePrice:0.00}", playSound: true);
+                _ = _discord.NotifyPurchaseCompletedAsync(p, simulated: true);
+                break;
+
+            case PurchaseStatus.Failed:
+                ShowToast("Purchase failed",
+                    $"{p.SkinName}: {e.Reason ?? "see Activity Log"}", playSound: true);
+                _ = _discord.NotifyPurchaseFailedAsync(p, e.Reason);
+                break;
+        }
+    }
+
+    private void OnScanError(object? sender, ScanErrorEventArgs e)
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastApiErrorAlertUtc < ApiErrorCooldown) return;
+        _lastApiErrorAlertUtc = now;
+
+        // Deliberately Discord-only: the dashboard status bar already points at the Activity
+        // Log, and a toast per failing scan cycle would be pure noise.
+        _ = _discord.NotifyApiErrorAsync(e.Message);
+    }
+
+    private static string FormatPercent(decimal percent) =>
+        $"{(percent >= 0 ? "+" : "")}{percent:0.#}%";
+
+    private void ShowToast(string title, string message, bool playSound)
+    {
+        var s = _settings.ScanSettings;
+
+        // NotifyIcon is a WinForms control created on the UI thread; engine events arrive on
+        // background threads, so marshal back before touching it.
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (s.DesktopNotifications)
+            {
+                _trayIcon.ShowBalloonTip(5000, title, message, System.Windows.Forms.ToolTipIcon.None);
+            }
+            if (playSound && s.SoundAlerts)
+            {
+                System.Media.SystemSounds.Exclamation.Play();
+            }
+        });
+    }
+
+    public void Dispose()
+    {
+        _trayIcon.Visible = false;
+        _trayIcon.Dispose();
+    }
+}

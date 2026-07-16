@@ -1,0 +1,50 @@
+<Application x:Class="Orbit.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Orbit.App"
+             xmlns:conv="clr-namespace:Orbit.App.Converters">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Theme/Colors.xaml" />
+                <ResourceDictionary Source="Theme/Typography.xaml" />
+                <ResourceDictionary Source="Theme/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <conv:EmptyToCollapsedConverter x:Key="EmptyToCollapsedConverter" />
+            <conv:BoolToStartStopConverter x:Key="BoolToStartStopConverter" />
+            <conv:RangeEqualityConverter x:Key="RangeEqualityConverter" />
+            <conv:CountToEmptyStateVisibilityConverter x:Key="CountToEmptyStateVisibilityConverter" />
+            <conv:EnumEqualityConverter x:Key="EnumEqualityConverter" />
+            <conv:EnumToVisibilityConverter x:Key="EnumToVisibilityConverter" />
+            <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" />
+            <conv:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+            <conv:ResourceKeyToBrushConverter x:Key="ResourceKeyToBrushConverter" />
+            <conv:ConnectedStatusBrushConverter x:Key="ConnectedStatusBrushConverter" />
+
+            <Style TargetType="Window">
+                <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="FontFamily" Value="{StaticResource ManropeSemiBoldFontFamily}" />
+                <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+            </Style>
+
+            <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="FontFamily" Value="{StaticResource ManropeSemiBoldFontFamily}" />
+            </Style>
+
+            <Style TargetType="{x:Type Button}">
+                <Setter Property="FontFamily" Value="{StaticResource ManropeSemiBoldFontFamily}" />
+            </Style>
+
+            <Style TargetType="{x:Type TextBox}">
+                <Setter Property="FontFamily" Value="{StaticResource ManropeSemiBoldFontFamily}" />
+            </Style>
+
+            <Style TargetType="{x:Type RadioButton}">
+                <Setter Property="FontFamily" Value="{StaticResource ManropeExtraBoldFontFamily}" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

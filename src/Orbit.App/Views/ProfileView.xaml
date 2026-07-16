@@ -1,0 +1,49 @@
+<UserControl x:Class="Orbit.App.Views.ProfileView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Orbit.App.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:ProfileViewModel}">
+
+    <!-- No Figma frame exists for this page; it is built from the app's design tokens like the
+         Settings and Info pages. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel VerticalAlignment="Top" Margin="25,12,34,0">
+            <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Discord Notifications" Style="{StaticResource KickerStyle}" />
+
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Enable Discord Notifications" />
+                            <TextBlock Text="Send alerts to your Discord channel via a webhook"
+                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                      IsChecked="{Binding DiscordEnabled}" />
+                    </Grid>
+
+                    <TextBlock Text="DISCORD WEBHOOK URL" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox Text="{Binding DiscordWebhookUrl, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,10" />
+
+                    <TextBlock Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" Margin="0,0,0,4">
+                        Notifies on: opportunities found, pending purchase approvals, completed purchases,
+                        failed purchases, and API errors — each with item, prices, profit %, float, marketplace
+                        and timestamp. Alerts are rate-limited and never slow down scanning.
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <Button Content="Test Webhook" Style="{StaticResource GhostButtonStyle}" Command="{Binding TestWebhookCommand}" Margin="0,0,8,0" />
+                <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

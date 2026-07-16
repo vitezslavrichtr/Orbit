@@ -1,0 +1,166 @@
+using Orbit.Core;
+using Orbit.Data;
+using Orbit.Marketplaces;
+
+namespace Orbit.Engine;
+
+/// <summary>
+/// Routes a safety-approved candidate to the correct outcome for the current
+/// TradeMode/PurchaseMode. Never calls the marketplace's real buy endpoint unless
+/// TradeMode is Live and PurchaseMode is AutoBuy (or the user explicitly confirms
+/// a pending Live+Confirmation purchase via ConfirmPendingAsync). Every purchase is
+/// persisted first so a Live+Confirmation purchase can be executed later purely from
+/// what's in the database — no need to keep the original scan result in memory.
+/// </summary>
+public sealed class PurchaseExecutor(
+    IMarketplaceClient csFloatClient,
+    PurchaseRepository purchaseRepository,
+    ActivityLogRepository activityLog,
+    AppSettingsService settingsService)
+{
+    public event EventHandler<PurchaseEventArgs>? PurchaseOccurred;
+
+    public async Task<PurchaseEntity> HandleApprovedCandidateAsync(
+        Listing listing, ProfitBreakdown profit, SafetySettings safety, CancellationToken ct = default)
+    {
+        var entity = new PurchaseEntity
+        {
+            AssetId = listing.AssetId,
+            ListingId = listing.Id,
+            Marketplace = listing.Marketplace,
+            SkinName = listing.SkinName,
+            PurchasePrice = listing.ListedPrice,
+            EstimatedSellPrice = profit.EstimatedSellPrice,
+            ExpectedProfit = profit.Profit,
+            ExpectedProfitPercent = profit.ProfitPercent,
+            TradeMode = safety.TradeMode,
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+
+        if (safety.TradeMode == TradeMode.Simulation)
+        {
+            entity.Status = PurchaseStatus.SimulatedFilled;
+            entity.CompletedAtUtc = DateTime.UtcNow;
+            await purchaseRepository.AddAsync(entity, ct);
+            await activityLog.LogAsync(ActivityEventType.PurchaseExecuted,
+                $"[Simulation] Bought {listing.SkinName} for {listing.ListedPrice:0.00} (expected profit {profit.Profit:0.00}, {profit.ProfitPercent}%).", ct);
+            PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity));
+            return entity;
+        }
+
+        if (safety.PurchaseMode == PurchaseMode.Confirmation)
+        {
+            entity.Status = PurchaseStatus.PendingConfirmation;
+            await purchaseRepository.AddAsync(entity, ct);
+            await activityLog.LogAsync(ActivityEventType.PurchasePending,
+                $"Pending your confirmation: {listing.SkinName} for {listing.ListedPrice:0.00} (expected profit {profit.Profit:0.00}, {profit.ProfitPercent}%).", ct);
+            PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity));
+            return entity;
+        }
+
+        // Live + AutoBuy: persist as pending, then execute the real purchase immediately.
+        entity.Status = PurchaseStatus.PendingConfirmation;
+        await purchaseRepository.AddAsync(entity, ct);
+        return await ExecuteLivePurchaseAsync(entity, ct);
+    }
+
+    /// <summary>
+    /// Called when the user manually approves a Live+Confirmation pending purchase. Safety state
+    /// is re-read HERE, at approval time — not trusted from when the purchase was queued — because
+    /// the user may have hit the emergency stop, switched back to Simulation, or spent most of the
+    /// daily budget since then. A blocked approval stays PendingConfirmation with the reason in the
+    /// Activity Log, so it can be retried once the blocker is cleared.
+    /// </summary>
+    public async Task<PurchaseEntity?> ConfirmPendingAsync(int purchaseId, CancellationToken ct = default)
+    {
+        var entity = await purchaseRepository.GetByIdAsync(purchaseId, ct);
+        if (entity is null || entity.Status != PurchaseStatus.PendingConfirmation) return null;
+
+        var safety = settingsService.SafetySettings;
+
+        if (safety.EmergencyStop)
+        {
+            await activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
+                $"Approval of {entity.SkinName} blocked: emergency stop is active.", ct);
+            return entity;
+        }
+
+        // The user flipped back to Simulation since this was queued — honor the approval as a
+        // paper trade instead of spending real money under a mode they've turned off.
+        if (safety.TradeMode == TradeMode.Simulation)
+        {
+            entity.TradeMode = TradeMode.Simulation;
+            entity.Status = PurchaseStatus.SimulatedFilled;
+            entity.CompletedAtUtc = DateTime.UtcNow;
+            await purchaseRepository.UpdateStatusAsync(entity.Id, entity.Status, DateTimeOffset.UtcNow, ct, TradeMode.Simulation);
+            await activityLog.LogAsync(ActivityEventType.PurchaseExecuted,
+                $"[Simulation] Approved {entity.SkinName} recorded as a paper trade — trade mode is Simulation now.", ct);
+            PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity));
+            return entity;
+        }
+
+        var blockers = new List<string>();
+        if (safety.MaxPurchasePrice is { } maxPrice && entity.PurchasePrice > maxPrice)
+            blockers.Add($"price {entity.PurchasePrice:0.00} exceeds the max purchase price {maxPrice:0.00}");
+
+        var spentToday = await purchaseRepository.GetSpentTodayAsync(safety.TradeMode, ct);
+        if (safety.MaxDailySpend is { } maxDaily && spentToday + entity.PurchasePrice > maxDaily)
+            blockers.Add($"purchase would exceed the max daily spend {maxDaily:0.00} (already spent {spentToday:0.00})");
+
+        if (blockers.Count > 0)
+        {
+            await activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
+                $"Approval of {entity.SkinName} blocked: {string.Join("; ", blockers)}.", ct);
+            return entity;
+        }
+
+        return await ExecuteLivePurchaseAsync(entity, ct);
+    }
+
+    public async Task RejectPendingAsync(int purchaseId, CancellationToken ct = default)
+    {
+        var entity = await purchaseRepository.GetByIdAsync(purchaseId, ct);
+        if (entity is null || entity.Status != PurchaseStatus.PendingConfirmation) return;
+
+        await purchaseRepository.UpdateStatusAsync(purchaseId, PurchaseStatus.Rejected, DateTimeOffset.UtcNow, ct);
+        await activityLog.LogAsync(ActivityEventType.PurchaseRejected, $"{entity.SkinName} purchase rejected by user.", ct);
+        entity.Status = PurchaseStatus.Rejected;
+        PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity));
+    }
+
+    private async Task<PurchaseEntity> ExecuteLivePurchaseAsync(PurchaseEntity entity, CancellationToken ct)
+    {
+        var result = await csFloatClient.BuyNowAsync(entity.ListingId, entity.PurchasePrice, ct);
+
+        switch (result)
+        {
+            case MarketplaceResult<PurchaseResult>.Success success:
+                entity.Status = PurchaseStatus.Filled;
+                entity.CompletedAtUtc = DateTime.UtcNow;
+                await purchaseRepository.UpdateStatusAsync(entity.Id, entity.Status, DateTimeOffset.UtcNow, ct);
+                await activityLog.LogAsync(ActivityEventType.PurchaseExecuted,
+                    $"[Live] Bought {entity.SkinName} for {entity.PurchasePrice:0.00} (order {success.Value.MarketplaceOrderId}).", ct);
+                PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity));
+                return entity;
+
+            case MarketplaceResult<PurchaseResult>.LimitationResult limitation:
+                entity.Status = PurchaseStatus.Failed;
+                await purchaseRepository.UpdateStatusAsync(entity.Id, entity.Status, DateTimeOffset.UtcNow, ct);
+                await activityLog.LogAsync(ActivityEventType.MarketplaceLimitationEncountered,
+                    $"CSFloat could not complete purchase of {entity.SkinName}: {limitation.Limitation.Reason}", ct);
+                PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity, limitation.Limitation.Reason));
+                return entity;
+
+            case MarketplaceResult<PurchaseResult>.Error error:
+                entity.Status = PurchaseStatus.Failed;
+                await purchaseRepository.UpdateStatusAsync(entity.Id, entity.Status, DateTimeOffset.UtcNow, ct);
+                await activityLog.LogAsync(ActivityEventType.PurchaseFailed,
+                    $"Purchase of {entity.SkinName} failed: {error.Message}", ct);
+                PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity, error.Message));
+                return entity;
+
+            default:
+                throw new InvalidOperationException("Unhandled MarketplaceResult case.");
+        }
+    }
+}

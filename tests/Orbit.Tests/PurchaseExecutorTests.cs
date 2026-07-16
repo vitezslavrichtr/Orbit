@@ -1,0 +1,212 @@
+using Microsoft.EntityFrameworkCore;
+using Orbit.Core;
+using Orbit.Data;
+using Orbit.Engine;
+using Orbit.Marketplaces;
+
+namespace Orbit.Tests;
+
+/// <summary>
+/// Safety-net tests for the manual-approval path (Live + Confirmation mode). These exist because
+/// approving a pending purchase spends real money: the executor must re-read safety state at
+/// approval time instead of trusting the state captured when the purchase was queued.
+/// Uses a real SQLite database (temp file) and a fake marketplace client that records whether
+/// the real buy endpoint was ever hit.
+/// </summary>
+public sealed class PurchaseExecutorTests : IDisposable
+{
+    private sealed class TempDbFactory : IDbContextFactory<OrbitDbContext>, IDisposable
+    {
+        private readonly string _path = Path.Combine(Path.GetTempPath(), $"orbit-test-{Guid.NewGuid():N}.db");
+        private readonly DbContextOptions<OrbitDbContext> _options;
+
+        public TempDbFactory()
+        {
+            _options = new DbContextOptionsBuilder<OrbitDbContext>()
+                .UseSqlite($"Data Source={_path}")
+                .Options;
+            using var db = new OrbitDbContext(_options);
+            db.Database.EnsureCreated();
+        }
+
+        public OrbitDbContext CreateDbContext() => new(_options);
+
+        public void Dispose()
+        {
+            SqliteConnectionDisposer.ClearPools();
+            try { File.Delete(_path); } catch (IOException) { /* best effort — temp dir */ }
+        }
+    }
+
+    private static class SqliteConnectionDisposer
+    {
+        public static void ClearPools() => Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    private sealed class FakeMarketplaceClient : IMarketplaceClient
+    {
+        public int BuyNowCalls { get; private set; }
+        public Marketplace Marketplace => Marketplace.CSFloat;
+
+        public Task<MarketplaceResult<IReadOnlyList<Listing>>> GetActiveListingsAsync(FilterCriteria? filter = null, CancellationToken ct = default) =>
+            Task.FromResult<MarketplaceResult<IReadOnlyList<Listing>>>(
+                new MarketplaceResult<IReadOnlyList<Listing>>.Success([]));
+
+        public Task<MarketplaceResult<AccountStatus>> GetAccountStatusAsync(string? credentialOverride = null, CancellationToken ct = default) =>
+            Task.FromResult<MarketplaceResult<AccountStatus>>(
+                new MarketplaceResult<AccountStatus>.Success(new AccountStatus { Connected = true }));
+
+        public Task<MarketplaceResult<PurchaseResult>> BuyNowAsync(string listingId, decimal expectedTotalPrice, CancellationToken ct = default)
+        {
+            BuyNowCalls++;
+            return Task.FromResult<MarketplaceResult<PurchaseResult>>(
+                new MarketplaceResult<PurchaseResult>.Success(new PurchaseResult
+                {
+                    Success = true,
+                    MarketplaceOrderId = "order-1",
+                    ActualPrice = expectedTotalPrice,
+                }));
+        }
+    }
+
+    private readonly TempDbFactory _dbFactory = new();
+    private readonly FakeMarketplaceClient _client = new();
+    private readonly PurchaseRepository _purchases;
+    private readonly ActivityLogRepository _activityLog;
+    private readonly AppSettingsService _settings;
+    private readonly PurchaseExecutor _executor;
+
+    public PurchaseExecutorTests()
+    {
+        _purchases = new PurchaseRepository(_dbFactory);
+        _activityLog = new ActivityLogRepository(_dbFactory);
+        _settings = new AppSettingsService(new SettingsRepository(_dbFactory), _activityLog);
+        _executor = new PurchaseExecutor(_client, _purchases, _activityLog, _settings);
+    }
+
+    public void Dispose() => _dbFactory.Dispose();
+
+    private async Task<PurchaseEntity> SeedPendingLivePurchaseAsync(decimal price = 20m, string assetId = "a1")
+    {
+        var entity = new PurchaseEntity
+        {
+            AssetId = assetId,
+            ListingId = "listing-1",
+            Marketplace = Marketplace.CSFloat,
+            SkinName = "AK-47 | Redline",
+            PurchasePrice = price,
+            EstimatedSellPrice = price * 2,
+            ExpectedProfit = price,
+            ExpectedProfitPercent = 100m,
+            TradeMode = TradeMode.Live,
+            Status = PurchaseStatus.PendingConfirmation,
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        await _purchases.AddAsync(entity);
+        return entity;
+    }
+
+    private Task SetSafetyAsync(bool emergencyStop = false, TradeMode tradeMode = TradeMode.Live,
+        decimal? maxPurchasePrice = null, decimal? maxDailySpend = null) =>
+        _settings.SaveSafetySettingsAsync(new SafetySettings
+        {
+            TradeMode = tradeMode,
+            PurchaseMode = PurchaseMode.Confirmation,
+            EmergencyStop = emergencyStop,
+            MinProfitPercent = 0m,
+            MaxPurchasePrice = maxPurchasePrice,
+            MaxDailySpend = maxDailySpend,
+        });
+
+    [Fact]
+    public async Task Confirm_EmergencyStopActive_DoesNotBuyAndStaysPending()
+    {
+        var entity = await SeedPendingLivePurchaseAsync();
+        await SetSafetyAsync(emergencyStop: true);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(0, _client.BuyNowCalls);
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.PendingConfirmation, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_TradeModeSwitchedToSimulation_RecordsPaperTradeNotRealBuy()
+    {
+        var entity = await SeedPendingLivePurchaseAsync();
+        await SetSafetyAsync(tradeMode: TradeMode.Simulation);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(0, _client.BuyNowCalls);
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.SimulatedFilled, reloaded!.Status);
+        Assert.Equal(TradeMode.Simulation, reloaded.TradeMode);
+    }
+
+    [Fact]
+    public async Task Confirm_ExceedsMaxPurchasePrice_DoesNotBuyAndStaysPending()
+    {
+        var entity = await SeedPendingLivePurchaseAsync(price: 100m);
+        await SetSafetyAsync(maxPurchasePrice: 50m);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(0, _client.BuyNowCalls);
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.PendingConfirmation, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_WouldExceedMaxDailySpend_DoesNotBuyAndStaysPending()
+    {
+        // An already-filled live purchase today consumes most of the budget.
+        await _purchases.AddAsync(new PurchaseEntity
+        {
+            AssetId = "a0",
+            ListingId = "listing-0",
+            Marketplace = Marketplace.CSFloat,
+            SkinName = "Glock-18 | Fade",
+            PurchasePrice = 90m,
+            TradeMode = TradeMode.Live,
+            Status = PurchaseStatus.Filled,
+            CreatedAtUtc = DateTime.UtcNow,
+            CompletedAtUtc = DateTime.UtcNow,
+        });
+        var entity = await SeedPendingLivePurchaseAsync(price: 20m);
+        await SetSafetyAsync(maxDailySpend: 100m);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(0, _client.BuyNowCalls);
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.PendingConfirmation, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_LiveModeWithinLimits_ExecutesRealBuyOnce()
+    {
+        var entity = await SeedPendingLivePurchaseAsync(price: 20m);
+        await SetSafetyAsync(maxPurchasePrice: 50m, maxDailySpend: 100m);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(1, _client.BuyNowCalls);
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.Filled, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_AlreadyFilled_DoesNothing()
+    {
+        var entity = await SeedPendingLivePurchaseAsync();
+        await SetSafetyAsync();
+        await _executor.ConfirmPendingAsync(entity.Id);
+        Assert.Equal(1, _client.BuyNowCalls);
+
+        // Second approval (e.g. double-click) must not buy again.
+        await _executor.ConfirmPendingAsync(entity.Id);
+        Assert.Equal(1, _client.BuyNowCalls);
+    }
+}

@@ -1,0 +1,165 @@
+<Window x:Class="Orbit.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:Orbit.App"
+        xmlns:vm="clr-namespace:Orbit.App.ViewModels"
+        xmlns:views="clr-namespace:Orbit.App.Views"
+        xmlns:svgc="http://sharpvectors.codeplex.com/svgc/"
+        mc:Ignorable="d"
+        Title="Orbit" Height="669" Width="1005"
+        Icon="/Assets/Icon/orbit.ico"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        d:DataContext="{d:DesignInstance vm:ShellViewModel}">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+
+    <!--
+        AllowsTransparency + a rounded Border is the reliable way to get genuinely smooth,
+        anti-aliased rounded window corners in WPF. An earlier attempt clipped the window to a
+        rounded rect via Win32 SetWindowRgn instead — that produces a hard, non-anti-aliased
+        clip that doesn't perfectly align with WPF's own soft-edged Border rendering, leaving
+        stray unclipped pixels ("white dots") right at the corners. Transparency loses the
+        automatic OS drop shadow, so one is faked here with a DropShadowEffect. Margin="12"
+        on the outer Grid reserves room for the shadow to render without being clipped by the
+        window bounds — the visible content below is exactly 981x645 (the Figma frame size),
+        with the window itself 24px larger in each dimension to fit the shadow margin.
+    -->
+    <Grid Margin="12">
+        <Border Background="{StaticResource AppBackgroundBrush}" CornerRadius="8">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" Opacity="0.5" BlurRadius="24" ShadowDepth="0" />
+            </Border.Effect>
+            <Border.Clip>
+                <RectangleGeometry Rect="0,0,981,645" RadiusX="8" RadiusY="8" />
+            </Border.Clip>
+            <Grid>
+                <!-- Custom minimal title bar: drag region + minimize/close, hugging the top-right corner -->
+                <Grid Height="26" VerticalAlignment="Top" Background="Transparent" MouseLeftButtonDown="OnTitleBarDrag">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0">
+                        <Button Width="26" Height="20" Background="Transparent" BorderThickness="0"
+                                Click="OnMinimizeClick" Cursor="Hand">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </ControlTemplate>
+                            </Button.Template>
+                            <svgc:SvgViewbox Source="/Assets/Icons/window-minimize.svg" Width="17" Height="6" />
+                        </Button>
+                        <Button Width="26" Height="20" Background="Transparent" BorderThickness="0"
+                                Click="OnCloseClick" Cursor="Hand" Margin="4,0,0,0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </ControlTemplate>
+                            </Button.Template>
+                            <svgc:SvgViewbox Source="/Assets/Icons/window-close.svg" Width="11" Height="11" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="33,37,43,37">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="64" />
+                        <RowDefinition Height="50" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Header: logo (home) + profile menu -->
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="71" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0" Width="57" Height="64" HorizontalAlignment="Center" Cursor="Hand"
+                                Background="Transparent" BorderThickness="0" ToolTip="Home"
+                                Command="{Binding NavigateHomeCommand}">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </ControlTemplate>
+                            </Button.Template>
+                            <svgc:SvgViewbox Source="/Assets/Logo/orbit-blue.svg" Width="57" Height="64" />
+                        </Button>
+
+                        <Button Grid.Column="2" Width="51" Height="51" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,0,0" Cursor="Hand"
+                                Background="Transparent" BorderThickness="0" ToolTip="Profile (Notifications)"
+                                Command="{Binding NavigateProfileCommand}">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </ControlTemplate>
+                            </Button.Template>
+                            <svgc:SvgViewbox Source="/Assets/Icons/profile.svg" Width="51" Height="51" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Body -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="71" />
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left icon rail + kill switch (persistent across pages) -->
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Style="{StaticResource IconRailBorderStyle}" Padding="0,20">
+                                <StackPanel>
+                                    <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
+                                            HorizontalAlignment="Center" ToolTip="Settings (Filter, Blacklist, Price, %)"
+                                            Command="{Binding NavigateSettingsCommand}">
+                                        <svgc:SvgViewbox Source="/Assets/Icons/settings.svg" Width="25" Height="25" />
+                                    </Button>
+                                    <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
+                                            HorizontalAlignment="Center" ToolTip="API Settings (Market API credentials)"
+                                            Command="{Binding NavigateApiCommand}">
+                                        <svgc:SvgViewbox Source="/Assets/Icons/api.svg" Width="22" Height="24" />
+                                    </Button>
+                                    <Button Style="{StaticResource RailIconButtonStyle}"
+                                            HorizontalAlignment="Center" ToolTip="Info (Credits, Changelog)"
+                                            Command="{Binding NavigateInfoCommand}">
+                                        <svgc:SvgViewbox Source="/Assets/Icons/info.svg" Width="22" Height="22" />
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+
+                            <Button Grid.Row="2" Style="{StaticResource KillSwitchButtonStyle}" HorizontalAlignment="Center"
+                                    ToolTip="Emergency Stop — immediate shutdown"
+                                    Command="{Binding Dashboard.EmergencyStopCommand}">
+                                <svgc:SvgViewbox Source="/Assets/Icons/turnoff.svg" Width="23" Height="23" />
+                            </Button>
+                        </Grid>
+
+                        <!-- Content host: swaps in place instead of opening new windows -->
+                        <Grid Grid.Column="2">
+                            <views:DashboardPageView DataContext="{Binding Dashboard}"
+                                                      Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Dashboard}" />
+                            <views:SettingsView DataContext="{Binding Settings}"
+                                                 Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Settings}" />
+                            <views:ApiCredentialsView DataContext="{Binding Api}"
+                                                       Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Api}" />
+                            <views:InfoView Visibility="{Binding CurrentPage, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Info}" />
+                            <views:ProfileView DataContext="{Binding Profile}"
+                                               Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Profile}" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

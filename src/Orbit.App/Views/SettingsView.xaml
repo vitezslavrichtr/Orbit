@@ -1,0 +1,514 @@
+<UserControl x:Class="Orbit.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Orbit.App.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:SettingsViewModel}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="16" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Tab nav -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal">
+            <RadioButton GroupName="SettingsTabs" Style="{StaticResource TabHeaderButtonStyle}" Content="Filters" Margin="0,0,6,0"
+                         IsChecked="{Binding SelectedTab, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Filters}" />
+            <RadioButton GroupName="SettingsTabs" Style="{StaticResource TabHeaderButtonStyle}" Content="Scan" Margin="0,0,6,0"
+                         IsChecked="{Binding SelectedTab, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Scan}" />
+            <RadioButton GroupName="SettingsTabs" Style="{StaticResource TabHeaderButtonStyle}" Content="Safety" Margin="0,0,6,0"
+                         IsChecked="{Binding SelectedTab, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Safety}" />
+            <RadioButton GroupName="SettingsTabs" Style="{StaticResource TabHeaderButtonStyle}" Content="Listings" Margin="0,0,6,0"
+                         IsChecked="{Binding SelectedTab, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=ListingsTable}"
+                         Checked="OnListingsTabChecked" />
+            <RadioButton GroupName="SettingsTabs" Style="{StaticResource TabHeaderButtonStyle}" Content="Activity Log"
+                         IsChecked="{Binding SelectedTab, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=ActivityLog}"
+                         Checked="OnActivityLogTabChecked" />
+        </StackPanel>
+
+        <!-- Filters tab -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                      Visibility="{Binding SelectedTab, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Filters}">
+            <StackPanel DataContext="{Binding Filters}">
+                <!-- Presets: clicking a preset name applies it immediately. -->
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Presets" Style="{StaticResource KickerStyle}" />
+                        <TextBlock Text="SAVE CURRENT FILTERS AS PRESET" Style="{StaticResource FieldLabelStyle}" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding NewPresetName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            <Button Grid.Column="2" Content="Save Preset" Style="{StaticResource GhostButtonStyle}" Command="{Binding SavePresetCommand}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding PresetNames}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8" Margin="0,0,8,8">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding}" Style="{StaticResource GhostButtonStyle}" Padding="12,6"
+                                                    ToolTip="Apply this preset"
+                                                    Command="{Binding DataContext.LoadPresetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="&#10005;" Style="{StaticResource GhostButtonStyle}" Padding="8,6"
+                                                    Foreground="{StaticResource TextMutedBrush}" ToolTip="Delete preset"
+                                                    Command="{Binding DataContext.DeletePresetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="No presets saved yet." Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   Visibility="{Binding PresetNames.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Price &amp; Profit" Style="{StaticResource KickerStyle}" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="MIN PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MinPrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MaxPrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="MIN PROFIT ($)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MinProfit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="MIN PROFIT %" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MinProfitPercent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel>
+                            <TextBlock Text="MIN LIQUIDITY (RECENT SALES)" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding MinLiquidity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Skin" Style="{StaticResource KickerStyle}" />
+                        <TextBlock Text="NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding SkinNameContains, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
+
+                        <TextBlock Text="WEAR" Style="{StaticResource FieldLabelStyle}" />
+                        <ItemsControl ItemsSource="{Binding Wears}" Margin="0,0,0,12">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:WearOption">
+                                    <ToggleButton Style="{StaticResource ChipToggleStyle}" Content="{Binding Label}" IsChecked="{Binding IsSelected}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="MARKETPLACES" Style="{StaticResource FieldLabelStyle}" />
+                        <ItemsControl ItemsSource="{Binding Marketplaces}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:MarketplaceOption">
+                                    <ToggleButton Style="{StaticResource ChipToggleStyle}" Content="{Binding Label}" IsChecked="{Binding IsSelected}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Blacklist: entries are matched against both skin name and asset id by the
+                     scan engine, and take effect immediately — no Save needed. -->
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Blacklist" Style="{StaticResource KickerStyle}" />
+                        <TextBlock Text="SKIN NAME OR ASSET ID (APPLIES IMMEDIATELY)" Style="{StaticResource FieldLabelStyle}" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="BlacklistInputBox" Grid.Column="0"
+                                     Text="{Binding NewBlacklistEntry, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            <Button Grid.Column="2" Content="Add" Style="{StaticResource GhostButtonStyle}" Command="{Binding AddBlacklistEntryCommand}" />
+
+                            <!-- Skin-name autocomplete: icon + full name, click to fill the input.
+                                 Space-insensitive ("hyperbeast" finds "AWP | Hyper Beast"). -->
+                            <Popup IsOpen="{Binding IsSuggestionsOpen, Mode=TwoWay}" StaysOpen="False"
+                                   PlacementTarget="{Binding ElementName=BlacklistInputBox}" Placement="Bottom"
+                                   VerticalOffset="4" AllowsTransparency="True"
+                                   Width="{Binding ActualWidth, ElementName=BlacklistInputBox}">
+                                <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="#2F3033" BorderThickness="1"
+                                        CornerRadius="10" Padding="4">
+                                    <ItemsControl ItemsSource="{Binding BlacklistSuggestions}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Cursor="Hand"
+                                                        Command="{Binding DataContext.SelectSuggestionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="8,5">
+                                                                <ContentPresenter />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Bg" Property="Background" Value="#2A2B2D" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Image Source="{Binding Image}" Width="44" Height="33" Stretch="Uniform" Margin="0,0,10,0" />
+                                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding BlacklistEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:BlacklistEntryDisplay">
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="{Binding AddedLabel}" Foreground="{StaticResource TextMutedBrush}"
+                                                   FontSize="{StaticResource FontSizeCaption}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Button Grid.Column="2" Content="Remove" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                                Command="{Binding DataContext.RemoveBlacklistEntryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding Id}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Nothing blacklisted yet." Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   Visibility="{Binding BlacklistEntries.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
+                    <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Scan tab -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                      Visibility="{Binding DataContext.SelectedTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Scan}">
+            <StackPanel DataContext="{Binding Scan}">
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Scan" Style="{StaticResource KickerStyle}" />
+                        <TextBlock Text="SCAN INTERVAL (SECONDS)" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding ScanIntervalSeconds, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
+                        <TextBlock Text="MAX PURCHASES PER SCAN" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding MaxPurchasesPerScan, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
+                        <TextBlock Text="MAX PURCHASES PER DAY" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding MaxPurchasesPerDay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
+                        <TextBlock Text="DISPLAY CURRENCY" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding DisplayCurrency, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Notifications" Style="{StaticResource KickerStyle}" />
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Desktop Notifications" />
+                                <TextBlock Text="Windows notification when a purchase needs approval or completes"
+                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                          IsChecked="{Binding DesktopNotifications}" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Sound Alerts" />
+                                <TextBlock Text="Play a sound for purchases and pending approvals"
+                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                          IsChecked="{Binding SoundAlerts}" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Notify On Every Match" />
+                                <TextBlock Text="Also alert when a listing merely passes your filters (can be noisy)"
+                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                          IsChecked="{Binding NotifyOnMatch}" />
+                        </Grid>
+
+                        <TextBlock Text="Discord notifications are configured on the Profile page (account icon, top right)."
+                                   Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Backup: exports/imports every non-secret setting (scan, safety, filters,
+                     presets). API keys stay in the encrypted vault and are never exported. -->
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Backup" Style="{StaticResource KickerStyle}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Export Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ExportSettingsCommand}" Margin="0,0,8,0" />
+                            <Button Content="Import Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ImportSettingsCommand}" />
+                        </StackPanel>
+                        <TextBlock Text="API keys are stored encrypted on this PC and are never part of an export."
+                                   Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
+                    <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Safety tab -->
+        <ScrollViewer Grid.Row="2"
+                      Visibility="{Binding SelectedTab, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Safety}">
+            <StackPanel DataContext="{Binding Safety}">
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Trade Mode" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" />
+                            <TextBlock Text="Simulation — no real money moves" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                       Visibility="{Binding IsLiveMode, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                            <TextBlock Text="LIVE — real purchases can execute" Foreground="{StaticResource DangerRedBrush}" FontSize="{StaticResource FontSizeCaption}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                       Visibility="{Binding IsLiveMode, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                      IsChecked="{Binding IsLiveMode, Mode=OneWay}"
+                                      Checked="OnLiveToggleChecked" Unchecked="OnLiveToggleUnchecked" />
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14"
+                        Visibility="{Binding ShowLiveConfirmationPrompt, Converter={StaticResource BoolToVisibilityConverter}}"
+                        BorderBrush="{StaticResource DangerRedBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Confirm Live Trading" Foreground="{StaticResource DangerRedBrush}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Margin="0,0,0,6" />
+                        <TextBlock Text="Live mode lets Orbit spend real money on CSFloat under your safety limits. Type I UNDERSTAND to enable it."
+                                   TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,0,0,10" />
+                        <TextBox Text="{Binding LiveConfirmationInput, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding LiveConfirmationError}" Foreground="{StaticResource DangerRedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   Margin="0,0,0,10" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Cancel" Style="{StaticResource GhostButtonStyle}" Command="{Binding CancelEnableLiveCommand}" Margin="0,0,8,0" />
+                            <Button Content="Enable Live" Style="{StaticResource DangerButtonStyle}" Command="{Binding ConfirmEnableLiveCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Purchase Mode" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" />
+                            <TextBlock Text="Confirmation — you approve each buy" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                       Visibility="{Binding IsAutoBuyMode, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                            <TextBlock Text="Auto-Buy — executes automatically when every condition passes" Foreground="{StaticResource StatTrakOrangeBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                       Visibility="{Binding IsAutoBuyMode, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" IsChecked="{Binding IsAutoBuyMode}" />
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Limits" Style="{StaticResource KickerStyle}" />
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="MIN PROFIT % (REQUIRED)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MinProfitPercent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="MAX PURCHASE PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MaxPurchasePrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="MAX DAILY SPEND" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MaxDailySpend, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="MIN LIQUIDITY (SALES)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding MinLiquidity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel>
+                            <TextBlock Text="MIN HISTORICAL SALES" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding MinHistoricalSales, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="20" Margin="0,0,0,14" CornerRadius="16" Background="{StaticResource CardBackgroundBrush}"
+                        BorderBrush="{StaticResource DangerRedBrush}" BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Emergency Stop" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" Foreground="{StaticResource DangerRedBrush}" />
+                            <TextBlock Text="Immediately halts scanning and blocks all purchases" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,2,0,0" />
+                            <TextBlock Text="ACTIVE — clear it below to resume" Foreground="{StaticResource DangerRedBrush}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeCaption}"
+                                       Visibility="{Binding EmergencyStopActive, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Clear Emergency Stop" Style="{StaticResource DangerButtonStyle}" Command="{Binding ClearEmergencyStopCommand}"
+                                VerticalAlignment="Center" Visibility="{Binding EmergencyStopActive, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
+                    <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Listings table tab -->
+        <Grid Grid.Row="2" DataContext="{Binding ListingsTable}"
+              Visibility="{Binding DataContext.SelectedTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=ListingsTable}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,10">
+                <Button Content="Refresh" Style="{StaticResource GhostButtonStyle}" Command="{Binding RefreshCommand}" />
+            </StackPanel>
+            <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="16">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:ListingRowDisplay">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding SkinName}" />
+                                        <TextBlock FontSize="{StaticResource FontSizeCaption}" Foreground="{StaticResource TextMutedBrush}">
+                                            <Run Text="{Binding Marketplace, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ScanTime, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                        <TextBlock Text="{Binding Listed}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" HorizontalAlignment="Right" />
+                                        <TextBlock Text="{Binding ProfitPercent}" HorizontalAlignment="Right" FontSize="{StaticResource FontSizeCaption}"
+                                                   Foreground="{StaticResource SuccessGreenBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- Activity log tab -->
+        <Grid Grid.Row="2" DataContext="{Binding ActivityLog}"
+              Visibility="{Binding DataContext.SelectedTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=ActivityLog}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,0,14"
+                    BorderBrush="{StaticResource StatTrakOrangeBrush}" BorderThickness="1"
+                    Visibility="{Binding PendingApprovals.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}, ConverterParameter=Invert}">
+                <StackPanel>
+                    <TextBlock Text="Pending Your Confirmation" Foreground="{StaticResource StatTrakOrangeBrush}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Margin="0,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding PendingApprovals}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:PendingPurchaseDisplay">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock>
+                                            <Run Text="{Binding SkinName, Mode=OneWay}" /><Run Text=" — " /><Run Text="{Binding PriceLabel, Mode=OneWay}" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding ProfitLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Content="Reject" Style="{StaticResource GhostButtonStyle}" Margin="0,0,8,0"
+                                                Command="{Binding DataContext.RejectCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding Id}" />
+                                        <Button Content="Approve" Style="{StaticResource PrimaryButtonStyle}"
+                                                Command="{Binding DataContext.ApproveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding Id}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,10">
+                <Button Content="Refresh" Style="{StaticResource GhostButtonStyle}" Command="{Binding RefreshCommand}" />
+            </StackPanel>
+            <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="16">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Entries}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:ActivityLogRowDisplay">
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Top" Margin="0,6,0,0"
+                                             Fill="{Binding DotColor, Converter={StaticResource ResourceKeyToBrushConverter}}" />
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" />
+                                        <TextBlock Text="{Binding Time}" FontSize="{StaticResource FontSizeLabel}" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,54 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
+    <ProjectReference Include="..\Orbit.Data\Orbit.Data.csproj" />
+    <ProjectReference Include="..\Orbit.Engine\Orbit.Engine.csproj" />
+    <ProjectReference Include="..\Orbit.Marketplaces\Orbit.Marketplaces.csproj" />
+    <ProjectReference Include="..\Orbit.Security\Orbit.Security.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="8.0.1" />
+    <PackageReference Include="SharpVectors.Wpf" Version="1.8.4.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\**\*.svg" />
+    <Resource Include="Assets\**\*.png" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Icon\*.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- UseWindowsForms injects global usings for System.Windows.Forms and System.Drawing,
+         which make Application, MessageBox, Brush, etc. ambiguous against their WPF
+         counterparts everywhere. WinForms/Drawing types are only touched in
+         NotificationCoordinator, fully qualified — so drop the implicit usings. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- WinForms is only used for NotifyIcon (tray icon + balloon tips, which render as toast
+         notifications on Windows 10+). The self-contained WindowsDesktop runtime already ships
+         WinForms, so this adds no meaningful publish size. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Orbit</AssemblyName>
+    <RootNamespace>Orbit.App</RootNamespace>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <Platforms>x64</Platforms>
+    <ApplicationIcon>Assets\Icon\orbit.ico</ApplicationIcon>
+  </PropertyGroup>
+
+</Project>
