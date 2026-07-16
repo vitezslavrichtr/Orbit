@@ -92,7 +92,4 @@ noted in the repository's release notes.
 
 ## Contact
 
-Questions about this policy: **privacy@orbit.example**.
-
-> Replace the contact address above with your project's actual contact before publishing this
-> policy, including submitting it to the Discord Developer Portal.
+Questions about this policy: **divinityxstudio@gmail.com**
