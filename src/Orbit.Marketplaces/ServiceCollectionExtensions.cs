@@ -57,7 +57,10 @@ public static class ServiceCollectionExtensions
                 () => vault.GetSecret(CredentialKeys.PriceEmpireApiKey), logger);
         });
 
-        services.AddSingleton<IMarketplaceClient>(sp =>
+        // Registered as its own concrete singleton, then exposed under both interfaces it
+        // implements, so IMarketplaceClient (buying) and ISalesHistorySource (pricing) share the
+        // same instance/HttpClient rather than each creating their own CSFloatClient.
+        services.AddSingleton(sp =>
         {
             var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
             var vault = sp.GetRequiredService<SecretVault>();
@@ -65,11 +68,13 @@ public static class ServiceCollectionExtensions
             return new CSFloatClient(httpFactory.CreateClient(nameof(CSFloatClient)),
                 () => vault.GetSecret(CredentialKeys.CSFloatApiKey), logger);
         });
+        services.AddSingleton<IMarketplaceClient>(sp => sp.GetRequiredService<CSFloatClient>());
+        services.AddSingleton<ISalesHistorySource>(sp => sp.GetRequiredService<CSFloatClient>());
 
-        // Waxpeer, Skinport, and CSMarketAPI are registered as their own concrete types (not via
-        // the shared IPriceSource slot, which stays PriceEmpire-only for the scan engine) — they
-        // exist only to back the API Credentials page's connection test and a secondary price
-        // lookup, and are not wired into scanning/buying.
+        // Waxpeer, Skinport, and CSMarketAPI are registered as their own concrete types (not the
+        // shared single-instance IPriceSource slot above, which the API Credentials page still
+        // resolves as "the" PriceEmpire client) — they back the credentials page's connection
+        // test AND feed the aggregated all-markets median below, used by the scan engine.
         services.AddSingleton(sp =>
         {
             var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
@@ -96,6 +101,17 @@ public static class ServiceCollectionExtensions
             return new CsMarketApiClient(httpFactory.CreateClient(nameof(CsMarketApiClient)),
                 () => vault.GetSecret(CredentialKeys.CsMarketApiKey), logger);
         });
+
+        // Every current-market price source the scan engine averages together for its
+        // MedianPrice signal. Sources without a configured key just return a LimitationResult
+        // per-call (existing graceful-degradation behavior) and are skipped, same as today.
+        services.AddSingleton<IReadOnlyList<IPriceSource>>(sp =>
+        [
+            sp.GetRequiredService<IPriceSource>(),
+            sp.GetRequiredService<WaxpeerClient>(),
+            sp.GetRequiredService<SkinportClient>(),
+            sp.GetRequiredService<CsMarketApiClient>(),
+        ]);
 
         return services;
     }

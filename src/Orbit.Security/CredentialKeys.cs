@@ -8,4 +8,5 @@ public static class CredentialKeys
     public const string WaxpeerApiKey = "Waxpeer.ApiKey";
     public const string SkinportApiKey = "Skinport.ApiKey";
     public const string CsMarketApiKey = "CsMarketApi.ApiKey";
+    public const string DiscordBotToken = "Discord.BotToken";
 }

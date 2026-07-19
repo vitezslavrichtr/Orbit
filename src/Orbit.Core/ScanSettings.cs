@@ -7,6 +7,10 @@ public sealed class ScanSettings
     public int MaxPurchasesPerDay { get; init; } = 5;
     public string DisplayCurrency { get; init; } = "USD";
 
+    // Floor, not ceiling: recent-sales pricing always looks back at least this far so the
+    // estimate has enough volume to be meaningful, even for slow-moving skins.
+    public int SalesHistoryWindowDays { get; init; } = 30;
+
     // Notification preferences. These live on ScanSettings (rather than their own settings
     // blob) so existing saved JSON keeps deserializing — missing properties just fall back
     // to these defaults. Match alerts default off: a permissive filter can match many
@@ -16,4 +20,9 @@ public sealed class ScanSettings
     public bool NotifyOnMatch { get; init; }
     public bool DiscordNotificationsEnabled { get; init; } = true;
     public string DiscordWebhookUrl { get; init; } = "";
+
+    // Direct-message delivery via a Discord bot, independent of (and in addition to) the
+    // webhook above. The bot token itself lives in the encrypted SecretVault, not here.
+    public bool DiscordDmEnabled { get; init; } = true;
+    public string DiscordUserId { get; init; } = "";
 }

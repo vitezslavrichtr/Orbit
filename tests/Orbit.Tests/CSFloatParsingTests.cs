@@ -103,6 +103,61 @@ public class CSFloatParsingTests
     }
 
     [Fact]
+    public void ParseRecentSales_DataWrapped_ParsesPriceFloatAndTimestamp()
+    {
+        var json = """
+            { "data": [
+                { "price": 26000, "sold_at": "2026-07-01T12:00:00Z", "item": { "float_value": 0.028 } },
+                { "price": 27000, "sold_at": "2026-06-15T08:30:00Z", "item": { "float_value": 0.031 } }
+            ] }
+            """;
+
+        var sales = CSFloatClient.ParseRecentSales(Parse(json));
+
+        Assert.Equal(2, sales.Count);
+        Assert.Equal(260m, sales[0].Price);
+        Assert.Equal(0.028, sales[0].Float);
+        Assert.Equal(new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero), sales[0].SoldAt);
+        Assert.Equal(270m, sales[1].Price);
+        Assert.Equal(0.031, sales[1].Float);
+    }
+
+    [Fact]
+    public void ParseRecentSales_BareArray_IsAlsoAccepted()
+    {
+        var json = """
+            [{ "price": 100, "sold_at": "2026-07-01T00:00:00Z", "item": { "float_value": 0.5 } }]
+            """;
+
+        var sale = Assert.Single(CSFloatClient.ParseRecentSales(Parse(json)));
+        Assert.Equal(1m, sale.Price);
+    }
+
+    [Fact]
+    public void ParseRecentSales_MissingFloatValue_LeavesFloatNull()
+    {
+        var json = """
+            [{ "price": 100, "sold_at": "2026-07-01T00:00:00Z", "item": {} }]
+            """;
+
+        var sale = Assert.Single(CSFloatClient.ParseRecentSales(Parse(json)));
+        Assert.Null(sale.Float);
+    }
+
+    [Fact]
+    public void ParseRecentSales_MissingRequiredFields_SkipsEntry()
+    {
+        var json = """
+            [
+                { "sold_at": "2026-07-01T00:00:00Z", "item": { "float_value": 0.1 } },
+                { "price": 100, "item": { "float_value": 0.1 } }
+            ]
+            """;
+
+        Assert.Empty(CSFloatClient.ParseRecentSales(Parse(json)));
+    }
+
+    [Fact]
     public void BuildListingsQuery_NoFilter_UsesDefaults()
     {
         var query = CSFloatClient.BuildListingsQuery(null);
