@@ -1,0 +1,4 @@
+# Shell scripts must keep LF line endings even on Windows checkouts — a CRLF-mangled
+# shebang/script can behave unpredictably under bash (Git Bash), which is what the
+# .claude/hooks scripts run under.
+*.sh text eol=lf
