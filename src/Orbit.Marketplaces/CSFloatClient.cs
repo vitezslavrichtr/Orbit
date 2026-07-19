@@ -9,14 +9,18 @@ namespace Orbit.Marketplaces;
 /// CSFloat listings + trading via the official API (docs.csfloat.com). This is the only
 /// marketplace this app buys from. Confirmed against a live (unauthenticated) request:
 /// GET /v1/listings returns 403 "You need to be logged in to search listings" — so browsing
-/// requires an API key despite some third-party docs suggesting otherwise. The buy-now
-/// endpoint's exact path/payload should be re-verified against docs.csfloat.com with a live
-/// key before enabling Live trading — see docs/UI_REFERENCE.md. If CSFloat's API does not
-/// support a required capability, GetActiveListingsAsync/BuyNowAsync return a
-/// MarketplaceLimitation instead of attempting any workaround.
+/// requires an API key despite some third-party docs suggesting otherwise. docs.csfloat.com
+/// doesn't document a purchase endpoint at all; BuyNowAsync's POST /v1/listings/buy with a
+/// contract_ids array is the endpoint CSFloat's own web client calls, cross-checked against
+/// several independent reverse-engineered clients (csfloat_api, csfloat_go) since there's no
+/// official spec to verify against. If CSFloat's API does not support a required capability,
+/// GetActiveListingsAsync/BuyNowAsync return a MarketplaceLimitation instead of attempting any
+/// workaround. GetRecentSalesAsync hits another undocumented-but-confirmed endpoint,
+/// GET /v1/history/{market_hash_name}/sales, which is CSFloat's only source of per-sale
+/// price+float+timestamp data — nothing else in this app has that.
 /// </summary>
 public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyProvider, ILogger<CSFloatClient> logger)
-    : IMarketplaceClient, IAccountTestable
+    : IMarketplaceClient, IAccountTestable, ISalesHistorySource
 {
     public Marketplace Marketplace => Marketplace.CSFloat;
 
@@ -123,9 +127,16 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/listings/{Uri.EscapeDataString(listingId)}/buy");
+            // CSFloat's official docs don't cover purchasing at all; this is the endpoint their
+            // own web client calls (confirmed against multiple independent reverse-engineered
+            // clients): a bulk buy accepting one or more listing/contract IDs at once.
+            using var request = new HttpRequestMessage(HttpMethod.Post, "v1/listings/buy");
             ApplyAuth(request);
-            request.Content = JsonContent.Create(new { total_price = (long)(expectedTotalPrice * 100) });
+            request.Content = JsonContent.Create(new
+            {
+                total_price = (long)(expectedTotalPrice * 100),
+                contract_ids = new[] { listingId },
+            });
 
             using var response = await httpClient.SendAsync(request, ct);
 
@@ -163,6 +174,83 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
             logger.LogError(ex, "CSFloat BuyNow failed for listing {ListingId}", listingId);
             return new MarketplaceResult<PurchaseResult>.Error("Failed to reach CSFloat for purchase.", ex);
         }
+    }
+
+    public async Task<MarketplaceResult<IReadOnlyList<RecentSale>>> GetRecentSalesAsync(
+        string marketHashName, CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get, $"v1/history/{Uri.EscapeDataString(marketHashName)}/sales");
+            ApplyAuth(request);
+
+            using var response = await httpClient.SendAsync(request, ct);
+
+            if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.NotImplemented)
+            {
+                return new MarketplaceResult<IReadOnlyList<RecentSale>>.LimitationResult(new MarketplaceLimitation
+                {
+                    Marketplace = Marketplace.CSFloat,
+                    Capability = "GetRecentSales",
+                    Reason = "CSFloat's sales-history endpoint did not accept the request (endpoint unavailable for this account/item). No workaround was attempted.",
+                });
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return new MarketplaceResult<IReadOnlyList<RecentSale>>.Error(
+                    $"CSFloat returned {(int)response.StatusCode} {response.ReasonPhrase}");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+
+            var sales = ParseRecentSales(doc.RootElement);
+            return new MarketplaceResult<IReadOnlyList<RecentSale>>.Success(sales);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            logger.LogWarning(ex, "CSFloat GetRecentSales failed for {MarketHashName}", marketHashName);
+            return new MarketplaceResult<IReadOnlyList<RecentSale>>.Error("Failed to reach CSFloat.", ex);
+        }
+    }
+
+    internal static IReadOnlyList<RecentSale> ParseRecentSales(JsonElement root)
+    {
+        var array = root.ValueKind == JsonValueKind.Array
+            ? root
+            : root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
+                ? data
+                : default;
+
+        if (array.ValueKind != JsonValueKind.Array) return [];
+
+        var sales = new List<RecentSale>();
+        foreach (var el in array.EnumerateArray())
+        {
+            var sale = TryParseRecentSale(el);
+            if (sale is not null) sales.Add(sale);
+        }
+        return sales;
+    }
+
+    private static RecentSale? TryParseRecentSale(JsonElement el)
+    {
+        if (!el.TryGetProperty("price", out var priceEl) || !priceEl.TryGetDecimal(out var cents)) return null;
+        if (!el.TryGetProperty("sold_at", out var soldAtEl) || !soldAtEl.TryGetDateTimeOffset(out var soldAt)) return null;
+
+        double? floatValue = el.TryGetProperty("item", out var itemEl) &&
+            itemEl.TryGetProperty("float_value", out var floatEl) && floatEl.TryGetDouble(out var f)
+                ? f
+                : null;
+
+        return new RecentSale
+        {
+            Price = cents / 100m,
+            Float = floatValue,
+            SoldAt = soldAt,
+        };
     }
 
     /// <summary>

@@ -39,11 +39,69 @@
                 </StackPanel>
             </Border>
 
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,14">
                 <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
                 <Button Content="Test Webhook" Style="{StaticResource GhostButtonStyle}" Command="{Binding TestWebhookCommand}" Margin="0,0,8,0" />
                 <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
             </StackPanel>
+
+            <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Direct Message Alerts" Style="{StaticResource KickerStyle}" />
+
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Enable Direct Message Alerts" />
+                            <TextBlock Text="Have a Discord bot message you directly instead of (or in addition to) a channel"
+                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                      IsChecked="{Binding DmEnabled}" />
+                    </Grid>
+
+                    <TextBlock Text="YOUR DISCORD USER ID" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox Text="{Binding DiscordUserId, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,10" />
+
+                    <TextBlock Text="BOT TOKEN" Style="{StaticResource FieldLabelStyle}" />
+                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="10" BorderThickness="1" BorderBrush="#2F3033" Margin="0,0,0,4">
+                        <Grid>
+                            <TextBlock Text="{Binding BotTokenPlaceholderOrMasked}" Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="{StaticResource FontSizeBody}" VerticalAlignment="Center" Margin="10,0,10,0"
+                                       Visibility="{Binding BotTokenInput, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}"
+                                       IsHitTestVisible="False" />
+                            <TextBox Text="{Binding BotTokenInput, UpdateSourceTrigger=PropertyChanged}"
+                                     Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextPrimaryBrush}"
+                                     CaretBrush="{StaticResource TextPrimaryBrush}" FontSize="{StaticResource FontSizeBody}"
+                                     VerticalContentAlignment="Center" Padding="10,8" />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <TextBlock Text="Remove saved token" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                    TextDecorations="Underline" Cursor="Hand">
+                            <TextBlock.InputBindings>
+                                <MouseBinding MouseAction="LeftClick" Command="{Binding RemoveBotTokenCommand}" />
+                            </TextBlock.InputBindings>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <TextBlock Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" Margin="0,0,0,14">
+                        Requires a Discord bot invited to a server you're also in (no permissions needed —
+                        only used to open a DM). Create one and get its token from the
+                        <Run FontWeight="Bold">Bot</Run> tab of your application in the Discord Developer Portal.
+                        Your user ID is under Discord → User Settings → Advanced → Developer Mode → right-click
+                        your name → Copy User ID. See docs/discord-bot.md for full setup steps.
+                    </TextBlock>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock Text="{Binding DmStatusMessage}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Content="Test DM" Style="{StaticResource GhostButtonStyle}" Command="{Binding TestDmCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -56,9 +56,10 @@ public partial class App : Application
         services.AddSingleton<ShellViewModel>();
 
         services.AddSingleton<SkinCatalogService>();
-        services.AddSingleton(sp => new DiscordWebhookService(
+        services.AddSingleton(sp => new DiscordNotificationService(
             () => sp.GetRequiredService<AppSettingsService>().ScanSettings,
-            sp.GetRequiredService<ILogger<DiscordWebhookService>>()));
+            sp.GetRequiredService<Orbit.Security.SecretVault>(),
+            sp.GetRequiredService<ILogger<DiscordNotificationService>>()));
         services.AddSingleton<ProfileViewModel>();
         services.AddSingleton<NotificationCoordinator>();
 

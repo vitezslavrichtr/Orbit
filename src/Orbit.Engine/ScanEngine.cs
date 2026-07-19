@@ -6,14 +6,15 @@ using Orbit.Marketplaces;
 namespace Orbit.Engine;
 
 /// <summary>
-/// The background scan loop: fetch CSFloat listings, price them against PriceEmpire,
-/// compute profit, filter, run every safety guardrail, then route to PurchaseExecutor.
-/// Never calls a real purchase endpoint itself — that only happens inside PurchaseExecutor
-/// under TradeMode.Live.
+/// The background scan loop: fetch CSFloat listings, price them against recent float-matched
+/// sales plus the current median across every connected market, compute profit, filter, run
+/// every safety guardrail, then route to PurchaseExecutor. Never calls a real purchase endpoint
+/// itself — that only happens inside PurchaseExecutor under TradeMode.Live.
 /// </summary>
 public sealed class ScanEngine(
     IMarketplaceClient csFloatClient,
-    IPriceSource priceEmpireClient,
+    ISalesHistorySource salesHistorySource,
+    IReadOnlyList<IPriceSource> priceSources,
     AppSettingsService settingsService,
     ScanSnapshotRepository snapshotRepository,
     PurchaseRepository purchaseRepository,
@@ -21,13 +22,18 @@ public sealed class ScanEngine(
     BlacklistRepository blacklistRepository,
     PurchaseExecutor purchaseExecutor) : IAsyncDisposable
 {
-    private readonly ConcurrentDictionary<string, (MarketReference Reference, DateTimeOffset ExpiresAt)> _priceCache = new();
-    private static readonly TimeSpan PriceCacheTtl = TimeSpan.FromMinutes(10);
+    // Raw per-sale sales history, keyed by market_hash_name — the same regardless of which
+    // listing/float is being priced, so it's shared across every listing of that skin.
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<RecentSale> Sales, DateTimeOffset ExpiresAt)> _salesHistoryCache = new();
+
+    // Aggregated current-market median across every configured IPriceSource, keyed by
+    // skin+wear+stattrak (float doesn't factor into a broad "current asking price" signal).
+    private readonly ConcurrentDictionary<string, (decimal MedianPrice, int SampleSize, IReadOnlyList<string> Sources, DateTimeOffset ExpiresAt)> _marketMedianCache = new();
+
+    private static readonly TimeSpan SalesHistoryCacheTtl = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan MarketMedianCacheTtl = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan PriceSourceRetryDelay = TimeSpan.FromMinutes(5);
 
-    // When the dedicated price source (PriceEmpire) is unconfigured/unreachable we skip it
-    // until this time instead of re-failing once per listing per scan.
-    private DateTimeOffset _priceSourceSkipUntil = DateTimeOffset.MinValue;
     private bool _fallbackNoticeLoggedThisScan;
 
     // "listingId:price" pairs already snapshotted this session; a listing is only re-saved
@@ -207,58 +213,126 @@ public sealed class ScanEngine(
     }
 
     /// <summary>
-    /// Resolves the reference price for a listing: cache → PriceEmpire → the reference
-    /// pricing the marketplace embedded in the listing itself. When PriceEmpire is
-    /// unconfigured/unreachable it is skipped for a few minutes rather than re-failing
-    /// once per listing, and the fallback is noted in the Activity Log once per scan.
+    /// Resolves the reference price for a listing: a float-matched recent-sales estimate
+    /// (primary — see <see cref="SalesPriceEstimator"/>) combined with the current median across
+    /// every connected market (secondary/floor signal). <see cref="ProfitCalculator"/> already
+    /// prefers RecentSalePrice over MedianPrice, so populating both here is enough to make recent
+    /// sales the primary driver without touching the profit math.
     /// </summary>
     private async Task<MarketReference?> GetReferencePriceAsync(Listing listing, CancellationToken ct)
     {
-        var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}";
-        if (_priceCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
-        {
-            return cached.Reference;
-        }
+        var marketHashName = MarketHashName.Build(listing.SkinName, listing.Wear, listing.StatTrak, listing.Souvenir);
 
-        if (DateTimeOffset.UtcNow >= _priceSourceSkipUntil)
+        var salesEstimate = await GetSalesEstimateAsync(marketHashName, listing.Float, ct);
+        var median = await GetMarketMedianAsync(listing, ct);
+
+        if (median is null && salesEstimate.Price is null) return null;
+
+        var sources = new List<string>();
+        if (salesEstimate.Price is not null)
         {
-            var result = await priceEmpireClient.GetReferencePriceAsync(listing.SkinName, listing.Wear, listing.StatTrak, ct: ct);
+            sources.Add(salesEstimate.ToleranceUsed is { } tolerance
+                ? $"CSFloat recent sales (±{tolerance:0.###} float)"
+                : "CSFloat recent sales");
+        }
+        if (median is { } m) sources.AddRange(m.Sources);
+
+        return new MarketReference
+        {
+            SkinName = listing.SkinName,
+            Wear = listing.Wear,
+            MedianPrice = median?.MedianPrice ?? salesEstimate.Price!.Value,
+            RecentSalePrice = salesEstimate.Price,
+            SampleSize = salesEstimate.Price is not null ? salesEstimate.SampleSize : median?.SampleSize ?? 0,
+            Sources = sources,
+            LastUpdated = DateTimeOffset.UtcNow,
+        };
+    }
+
+    /// <summary>
+    /// Float-matched recent-sales estimate for one skin, per <see cref="SalesPriceEstimator"/>.
+    /// The raw sales list is cached per market_hash_name (shared across every float/listing of
+    /// that skin); a failure to fetch it is cached too (as an empty list, for a shorter TTL) so a
+    /// scan with many listings of the same unpriceable skin doesn't re-hit CSFloat per listing.
+    /// </summary>
+    private async Task<SalesEstimate> GetSalesEstimateAsync(string marketHashName, double? targetFloat, CancellationToken ct)
+    {
+        if (!_salesHistoryCache.TryGetValue(marketHashName, out var cached) || cached.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            var result = await salesHistorySource.GetRecentSalesAsync(marketHashName, ct);
 
             switch (result)
             {
-                case MarketplaceResult<MarketReference>.Success success:
-                    _priceCache[cacheKey] = (success.Value, DateTimeOffset.UtcNow + PriceCacheTtl);
-                    return success.Value;
-
-                case MarketplaceResult<MarketReference>.LimitationResult limitation:
-                    _priceSourceSkipUntil = DateTimeOffset.UtcNow + PriceSourceRetryDelay;
-                    await LogFallbackNoticeOnceAsync(limitation.Limitation.Reason, ct);
+                case MarketplaceResult<IReadOnlyList<RecentSale>>.Success success:
+                    cached = (success.Value, DateTimeOffset.UtcNow + SalesHistoryCacheTtl);
                     break;
 
-                case MarketplaceResult<MarketReference>.Error error:
-                    _priceSourceSkipUntil = DateTimeOffset.UtcNow + PriceSourceRetryDelay;
-                    await LogFallbackNoticeOnceAsync(error.Message, ct);
+                case MarketplaceResult<IReadOnlyList<RecentSale>>.LimitationResult limitation:
+                    await LogFallbackNoticeOnceAsync(
+                        $"CSFloat sales history unavailable ({limitation.Limitation.Reason})", ct);
+                    cached = ([], DateTimeOffset.UtcNow + PriceSourceRetryDelay);
                     break;
+
+                case MarketplaceResult<IReadOnlyList<RecentSale>>.Error error:
+                    await LogFallbackNoticeOnceAsync($"CSFloat sales history unavailable ({error.Message})", ct);
+                    cached = ([], DateTimeOffset.UtcNow + PriceSourceRetryDelay);
+                    break;
+
+                default:
+                    throw new InvalidOperationException("Unhandled MarketplaceResult case.");
             }
+
+            _salesHistoryCache[marketHashName] = cached;
         }
 
-        // Fallback: the marketplace's own embedded reference price (e.g. CSFloat's
-        // predicted/base price). Cached under the normal TTL like any other reference.
-        if (listing.EmbeddedReference is { } embedded)
+        var window = TimeSpan.FromDays(settingsService.ScanSettings.SalesHistoryWindowDays);
+        return SalesPriceEstimator.Estimate(targetFloat, cached.Sales, DateTimeOffset.UtcNow, window);
+    }
+
+    /// <summary>
+    /// Averages the MedianPrice of every configured IPriceSource that succeeds (an unconfigured
+    /// source just returns a LimitationResult with no HTTP call, so it costs nothing). Falls back
+    /// to the marketplace's own embedded reference price only when literally none succeed.
+    /// </summary>
+    private async Task<(decimal MedianPrice, int SampleSize, IReadOnlyList<string> Sources)?> GetMarketMedianAsync(
+        Listing listing, CancellationToken ct)
+    {
+        var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}";
+        if (_marketMedianCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
         {
-            _priceCache[cacheKey] = (embedded, DateTimeOffset.UtcNow + PriceCacheTtl);
-            return embedded;
+            return (cached.MedianPrice, cached.SampleSize, cached.Sources);
         }
 
-        return null;
+        var results = await Task.WhenAll(priceSources.Select(source =>
+            source.GetReferencePriceAsync(listing.SkinName, listing.Wear, listing.StatTrak, ct: ct)));
+
+        var successes = results.OfType<MarketplaceResult<MarketReference>.Success>().Select(s => s.Value).ToList();
+
+        if (successes.Count == 0)
+        {
+            await LogFallbackNoticeOnceAsync(
+                "no configured market price source returned data — using the marketplace's own reference price for now", ct);
+
+            if (listing.EmbeddedReference is { } embedded)
+            {
+                return (embedded.MedianPrice, embedded.SampleSize, embedded.Sources);
+            }
+            return null;
+        }
+
+        var medianPrice = Math.Round(successes.Average(r => r.MedianPrice), 2, MidpointRounding.AwayFromZero);
+        var sampleSize = successes.Sum(r => r.SampleSize);
+        var marketSources = successes.SelectMany(r => r.Sources).Distinct().ToList();
+
+        _marketMedianCache[cacheKey] = (medianPrice, sampleSize, marketSources, DateTimeOffset.UtcNow + MarketMedianCacheTtl);
+        return (medianPrice, sampleSize, marketSources);
     }
 
     private async Task LogFallbackNoticeOnceAsync(string reason, CancellationToken ct)
     {
         if (_fallbackNoticeLoggedThisScan) return;
         _fallbackNoticeLoggedThisScan = true;
-        await activityLog.LogAsync(ActivityEventType.MarketplaceLimitationEncountered,
-            $"PriceEmpire unavailable ({reason}) — using the marketplace's own reference prices for now.", ct);
+        await activityLog.LogAsync(ActivityEventType.MarketplaceLimitationEncountered, reason, ct);
     }
 
     public async ValueTask DisposeAsync()

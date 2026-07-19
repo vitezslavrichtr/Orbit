@@ -19,7 +19,7 @@ namespace Orbit.App.Services;
 public sealed class NotificationCoordinator : IDisposable
 {
     private readonly AppSettingsService _settings;
-    private readonly DiscordWebhookService _discord;
+    private readonly DiscordNotificationService _discord;
     private readonly Dispatcher _dispatcher;
     private readonly System.Windows.Forms.NotifyIcon _trayIcon;
 
@@ -39,7 +39,7 @@ public sealed class NotificationCoordinator : IDisposable
     /// actually shut down rather than hide.</summary>
     public event EventHandler? ExitRequested;
 
-    public NotificationCoordinator(ScanEngine engine, AppSettingsService settings, DiscordWebhookService discord)
+    public NotificationCoordinator(ScanEngine engine, AppSettingsService settings, DiscordNotificationService discord)
     {
         _settings = settings;
         _discord = discord;
