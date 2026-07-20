@@ -140,9 +140,15 @@
                         <TextBlock Text="min" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
                     </StackPanel>
 
+                    <!-- This card grew tall enough (per-event toggles, automated messages) that the
+                         page's single Save button — anchored above, between the two cards — could
+                         scroll out of view entirely while editing anything down here. A second
+                         Save button (same SaveCommand) keeps one reachable no matter the scroll
+                         position, without needing two independent save paths. -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <TextBlock Text="{Binding DmStatusMessage}" Foreground="{Binding DmStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                        <Button Content="Test DM" Style="{StaticResource GhostButtonStyle}" Command="{Binding TestDmCommand}" />
+                        <Button Content="Test DM" Style="{StaticResource GhostButtonStyle}" Command="{Binding TestDmCommand}" Margin="0,0,8,0" />
+                        <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

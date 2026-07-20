@@ -309,12 +309,20 @@ public sealed class DiscordBotService : IAsyncDisposable
     {
         try
         {
-            await _interactions.RegisterCommandsGloballyAsync();
+            var commands = await _interactions.RegisterCommandsGloballyAsync();
             _logger.LogInformation("Discord slash commands registered.");
+            // The ILogger calls above only reach a Debug-output listener — invisible in the
+            // published build with no attached debugger. This is the only place a registration
+            // failure (or a silent zero-commands result) would ever be visible to the user.
+            await _activityLog.LogAsync(ActivityEventType.DiscordInteraction,
+                $"Discord slash commands registered globally ({commands.Count}: {string.Join(", ", commands.Select(c => "/" + c.Name))}). " +
+                "First-time global registration can take Discord itself up to ~1 hour to propagate to your client.");
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to register Discord slash commands");
+            await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+                $"Discord slash command registration failed: {ex.Message}");
         }
     }
 

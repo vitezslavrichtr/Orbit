@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows.Threading;
 using Orbit.App.Services.Discord;
 using Orbit.Core;
@@ -26,13 +27,23 @@ public sealed class NotificationCoordinator : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly System.Windows.Forms.NotifyIcon _trayIcon;
 
-    // A permissive filter can match dozens of listings per scan, and a broken marketplace can
-    // error on every cycle; without cooldowns both become walls of alerts and a rate-limited
-    // webhook. One alert per window, per category.
-    private static readonly TimeSpan OpportunityCooldown = TimeSpan.FromSeconds(60);
+    // A broken marketplace can error on every cycle; without a cooldown that becomes a wall of
+    // identical alerts (there's no natural "distinct item" key for an API error the way there is
+    // for a listing). One alert per window here.
     private static readonly TimeSpan ApiErrorCooldown = TimeSpan.FromSeconds(60);
-    private DateTime _lastOpportunityAlertUtc = DateTime.MinValue;
     private DateTime _lastApiErrorAlertUtc = DateTime.MinValue;
+
+    // Opportunity alerts are deduplicated per listing+price (same convention ScanEngine uses for
+    // snapshots), NOT by a global time window — a global cooldown meant that once a scan matched
+    // several listings at once, only the very first ever got a notification and every other
+    // genuinely distinct match inside the window was silently dropped, which defeats the point of
+    // "notify on every match." A still-active listing at an unchanged price won't re-notify every
+    // scan cycle; a new listing (or the same one re-listed at a different price) will. Trimmed
+    // past a size bound so a session running for days/weeks doesn't grow this unbounded — a false
+    // re-notification after a trim is harmless, unlike a false silence.
+    private readonly ConcurrentDictionary<string, byte> _notifiedListingKeys = new();
+    private const int MaxTrackedListingKeys = 5000;
+
     private bool _firstHideNoticeShown;
 
     /// <summary>Raised when the user left-clicks the tray icon or picks "Open Orbit" — the
@@ -118,13 +129,13 @@ public sealed class NotificationCoordinator : IDisposable
         if (!e.MatchedFilter) return;
 
         // Discord used to fire unconditionally below even though the setting is named "Notify on
-        // every match" — the noisiest channel was the one that couldn't be turned off. Checked
-        // before the cooldown too, so a disabled setting doesn't consume the cooldown for nothing.
+        // every match" — the noisiest channel was the one that couldn't be turned off.
         if (!_settings.ScanSettings.NotifyOnMatch) return;
 
-        var now = DateTime.UtcNow;
-        if (now - _lastOpportunityAlertUtc < OpportunityCooldown) return;
-        _lastOpportunityAlertUtc = now;
+        var key = $"{e.Listing.Id}:{e.Listing.ListedPrice}";
+        if (!_notifiedListingKeys.TryAdd(key, 0)) return; // already notified this listing at this price
+
+        if (_notifiedListingKeys.Count > MaxTrackedListingKeys) _notifiedListingKeys.Clear();
 
         ShowToast("Opportunity found",
             $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",

@@ -103,30 +103,45 @@ public partial class ProfileViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        var current = _settingsService.ScanSettings;
-        await _settingsService.SaveScanSettingsAsync(new ScanSettings
+        // This used to have no error handling at all: an exception anywhere in here (settings
+        // write, vault write, or bot connect) failed the whole save silently — [RelayCommand]'s
+        // generated AsyncRelayCommand doesn't surface a faulted Task to the UI on its own, so
+        // nothing told the user it didn't work. Every step is now wrapped, and every outcome is
+        // mirrored to BOTH status fields (top webhook card + this Direct Message card) — a page
+        // this long means the click and the message can easily be in different card, so whichever
+        // one is currently in view still shows it.
+        try
         {
-            ScanInterval = current.ScanInterval,
-            MaxPurchasesPerScan = current.MaxPurchasesPerScan,
-            MaxPurchasesPerDay = current.MaxPurchasesPerDay,
-            DisplayCurrency = current.DisplayCurrency,
-            DesktopNotifications = current.DesktopNotifications,
-            SoundAlerts = current.SoundAlerts,
-            NotifyOnMatch = current.NotifyOnMatch,
-            DiscordNotificationsEnabled = DiscordEnabled,
-            DiscordWebhookUrl = DiscordWebhookUrl.Trim(),
-            DiscordDmEnabled = DmEnabled,
-            DiscordUserId = DiscordUserId.Trim(),
-            DiscordNotifyApprovalNeeded = NotifyApprovalNeeded,
-            DiscordNotifyPurchaseCompleted = NotifyPurchaseCompleted,
-            DiscordNotifyPurchaseFailed = NotifyPurchaseFailed,
-            DiscordNotifyWatchlist = NotifyWatchlist,
-            DiscordNotifyApiError = NotifyApiError,
-            DiscordDailySummaryEnabled = DailySummaryEnabled,
-            DiscordHeartbeatEnabled = HeartbeatEnabled,
-            DiscordHeartbeatIntervalMinutes = HeartbeatIntervalMinutes,
-            DiscordApprovalTimeoutMinutes = ApprovalTimeoutMinutes,
-        });
+            var current = _settingsService.ScanSettings;
+            await _settingsService.SaveScanSettingsAsync(new ScanSettings
+            {
+                ScanInterval = current.ScanInterval,
+                MaxPurchasesPerScan = current.MaxPurchasesPerScan,
+                MaxPurchasesPerDay = current.MaxPurchasesPerDay,
+                DisplayCurrency = current.DisplayCurrency,
+                DesktopNotifications = current.DesktopNotifications,
+                SoundAlerts = current.SoundAlerts,
+                NotifyOnMatch = current.NotifyOnMatch,
+                DiscordNotificationsEnabled = DiscordEnabled,
+                DiscordWebhookUrl = DiscordWebhookUrl.Trim(),
+                DiscordDmEnabled = DmEnabled,
+                DiscordUserId = DiscordUserId.Trim(),
+                DiscordNotifyApprovalNeeded = NotifyApprovalNeeded,
+                DiscordNotifyPurchaseCompleted = NotifyPurchaseCompleted,
+                DiscordNotifyPurchaseFailed = NotifyPurchaseFailed,
+                DiscordNotifyWatchlist = NotifyWatchlist,
+                DiscordNotifyApiError = NotifyApiError,
+                DiscordDailySummaryEnabled = DailySummaryEnabled,
+                DiscordHeartbeatEnabled = HeartbeatEnabled,
+                DiscordHeartbeatIntervalMinutes = HeartbeatIntervalMinutes,
+                DiscordApprovalTimeoutMinutes = ApprovalTimeoutMinutes,
+            });
+        }
+        catch (Exception ex)
+        {
+            SetBothStatus($"Save failed: {ex.Message}", isError: true);
+            return;
+        }
 
         // The bot token is a much more powerful credential than a webhook URL (it can act
         // anywhere the bot is installed), so — like marketplace API keys — it goes into the
@@ -134,24 +149,48 @@ public partial class ProfileViewModel : ObservableObject
         // input the moment it's saved.
         if (!string.IsNullOrWhiteSpace(BotTokenInput))
         {
-            _vault.SetSecret(CredentialKeys.DiscordBotToken, BotTokenInput.Trim());
-            BotTokenInput = "";
-            RefreshMaskedBotToken();
+            try
+            {
+                _vault.SetSecret(CredentialKeys.DiscordBotToken, BotTokenInput.Trim());
+                BotTokenInput = "";
+                RefreshMaskedBotToken();
+            }
+            catch (Exception ex)
+            {
+                SetBothStatus($"Settings saved, but the bot token could not be stored: {ex.Message}", isError: true);
+                return;
+            }
         }
+
+        SetBothStatus("Saved.", isError: false);
 
         // Connect (or leave connected) the moment DMs are enabled and a token exists; disconnect
         // the moment they're turned off — no need to restart Orbit for either direction to apply.
-        if (DmEnabled)
+        // Awaited (not fire-and-forget) so a connect failure is visible on this same click instead
+        // of silently leaving the status pill on "Disconnected" with no explanation.
+        try
         {
-            _ = _bot.StartAsync();
+            if (DmEnabled)
+            {
+                await _bot.StartAsync();
+            }
+            else
+            {
+                await _bot.StopAsync();
+            }
         }
-        else
+        catch (Exception ex)
         {
-            _ = _bot.StopAsync();
+            SetBothStatus($"Saved, but the bot could not connect: {ex.Message}", isError: true);
         }
+    }
 
-        StatusMessage = "Saved.";
-        StatusIsError = false;
+    private void SetBothStatus(string message, bool isError)
+    {
+        StatusMessage = message;
+        StatusIsError = isError;
+        DmStatusMessage = message;
+        DmStatusIsError = isError;
     }
 
     [RelayCommand]

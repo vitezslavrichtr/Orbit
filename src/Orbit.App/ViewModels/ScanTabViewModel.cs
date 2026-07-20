@@ -124,22 +124,35 @@ public partial class ScanTabViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
+        var existing = _settingsService.ScanSettings;
         var settings = new ScanSettings
         {
             ScanInterval = TimeSpan.FromSeconds(int.TryParse(ScanIntervalSeconds, out var sec) ? Math.Max(5, sec) : 30),
             MaxPurchasesPerScan = int.TryParse(MaxPurchasesPerScan, out var mps) ? Math.Max(0, mps) : 1,
             MaxPurchasesPerDay = int.TryParse(MaxPurchasesPerDay, out var mpd) ? Math.Max(0, mpd) : 5,
             DisplayCurrency = string.IsNullOrWhiteSpace(DisplayCurrency) ? "USD" : DisplayCurrency.ToUpperInvariant(),
+            // Not editable on this tab — carry through so it isn't reset to its default on every save.
+            SalesHistoryWindowDays = existing.SalesHistoryWindowDays,
             DesktopNotifications = DesktopNotifications,
             SoundAlerts = SoundAlerts,
             NotifyOnMatch = NotifyOnMatch,
             // Discord settings are owned by the Profile page — carry ALL of them through unchanged.
-            // (Previously only two of the four were copied, so saving this tab silently reset the
-            // bot DM toggle and user id.)
-            DiscordNotificationsEnabled = _settingsService.ScanSettings.DiscordNotificationsEnabled,
-            DiscordWebhookUrl = _settingsService.ScanSettings.DiscordWebhookUrl,
-            DiscordDmEnabled = _settingsService.ScanSettings.DiscordDmEnabled,
-            DiscordUserId = _settingsService.ScanSettings.DiscordUserId,
+            // Every field must be copied: any one omitted silently reverts to its ScanSettings
+            // default when this tab is saved (the per-event toggles default true, the timeout 15,
+            // the heartbeat interval 360), wiping the user's Profile-page configuration.
+            DiscordNotificationsEnabled = existing.DiscordNotificationsEnabled,
+            DiscordWebhookUrl = existing.DiscordWebhookUrl,
+            DiscordDmEnabled = existing.DiscordDmEnabled,
+            DiscordUserId = existing.DiscordUserId,
+            DiscordNotifyApprovalNeeded = existing.DiscordNotifyApprovalNeeded,
+            DiscordNotifyPurchaseCompleted = existing.DiscordNotifyPurchaseCompleted,
+            DiscordNotifyPurchaseFailed = existing.DiscordNotifyPurchaseFailed,
+            DiscordNotifyWatchlist = existing.DiscordNotifyWatchlist,
+            DiscordNotifyApiError = existing.DiscordNotifyApiError,
+            DiscordApprovalTimeoutMinutes = existing.DiscordApprovalTimeoutMinutes,
+            DiscordDailySummaryEnabled = existing.DiscordDailySummaryEnabled,
+            DiscordHeartbeatEnabled = existing.DiscordHeartbeatEnabled,
+            DiscordHeartbeatIntervalMinutes = existing.DiscordHeartbeatIntervalMinutes,
         };
 
         await _settingsService.SaveScanSettingsAsync(settings);
@@ -161,9 +174,20 @@ public partial class ScanTabViewModel : ObservableObject
         DesktopNotifications = s.DesktopNotifications,
         SoundAlerts = s.SoundAlerts,
         NotifyOnMatch = s.NotifyOnMatch,
+        // Discord webhook URL and user id are blanked (both are effectively bearer identifiers);
+        // every other Discord preference is exported so an import restores the user's full setup.
         DiscordNotificationsEnabled = s.DiscordNotificationsEnabled,
         DiscordWebhookUrl = "",
         DiscordDmEnabled = s.DiscordDmEnabled,
         DiscordUserId = "",
+        DiscordNotifyApprovalNeeded = s.DiscordNotifyApprovalNeeded,
+        DiscordNotifyPurchaseCompleted = s.DiscordNotifyPurchaseCompleted,
+        DiscordNotifyPurchaseFailed = s.DiscordNotifyPurchaseFailed,
+        DiscordNotifyWatchlist = s.DiscordNotifyWatchlist,
+        DiscordNotifyApiError = s.DiscordNotifyApiError,
+        DiscordApprovalTimeoutMinutes = s.DiscordApprovalTimeoutMinutes,
+        DiscordDailySummaryEnabled = s.DiscordDailySummaryEnabled,
+        DiscordHeartbeatEnabled = s.DiscordHeartbeatEnabled,
+        DiscordHeartbeatIntervalMinutes = s.DiscordHeartbeatIntervalMinutes,
     };
 }
