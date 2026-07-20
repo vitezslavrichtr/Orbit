@@ -17,6 +17,7 @@ public sealed class ScanEngine(
     IReadOnlyList<IPriceSource> priceSources,
     AppSettingsService settingsService,
     ScanSnapshotRepository snapshotRepository,
+    ScanRunRepository scanRunRepository,
     PurchaseRepository purchaseRepository,
     ActivityLogRepository activityLog,
     BlacklistRepository blacklistRepository,
@@ -118,6 +119,7 @@ public sealed class ScanEngine(
     private async Task RunSingleScanAsync(CancellationToken ct)
     {
         _fallbackNoticeLoggedThisScan = false;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var listingsResult = await csFloatClient.GetActiveListingsAsync(settingsService.FilterCriteria, ct);
 
         if (listingsResult is MarketplaceResult<IReadOnlyList<Listing>>.LimitationResult limitation)
@@ -206,6 +208,16 @@ public sealed class ScanEngine(
         {
             await snapshotRepository.AddRangeAsync(snapshots, ct);
         }
+
+        stopwatch.Stop();
+        await scanRunRepository.AddAsync(new ScanRunEntity
+        {
+            ScanTimeUtc = scanTime.UtcDateTime,
+            ListingsScanned = listings.Count,
+            Matched = matched,
+            Purchased = purchased,
+            DurationMs = (int)stopwatch.ElapsedMilliseconds,
+        }, ct);
 
         await activityLog.LogAsync(ActivityEventType.ScanCompleted,
             $"Scan completed: {listings.Count} listings, {matched} matched filters, {purchased} purchases.", ct);

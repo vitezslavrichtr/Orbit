@@ -114,6 +114,15 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
             .ToListAsync(ct);
     }
 
+    /// <summary>All purchases created on or after <paramref name="sinceUtc"/> (null = all time), for statistics.</summary>
+    public async Task<List<PurchaseEntity>> GetCreatedSinceAsync(DateTime? sinceUtc, CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var query = db.Purchases.AsQueryable();
+        if (sinceUtc is { } since) query = query.Where(p => p.CreatedAtUtc >= since);
+        return await query.ToListAsync(ct);
+    }
+
     /// <summary>
     /// Current inventory: filled purchases (real or simulated, per <paramref name="tradeMode"/>)
     /// that haven't been recorded as sold yet.

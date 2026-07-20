@@ -45,6 +45,7 @@ public partial class App : Application
         services.AddOrbitEngine();
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<PortfolioViewModel>();
+        services.AddSingleton<StatisticsViewModel>();
         services.AddSingleton<MainWindow>();
 
         services.AddSingleton<FiltersTabViewModel>();
@@ -70,6 +71,7 @@ public partial class App : Application
 
         // A 24/7 scanner writes thousands of rows a day; without pruning orbit.db grows forever.
         await Services.GetRequiredService<ScanSnapshotRepository>().PruneOlderThanAsync(TimeSpan.FromDays(30));
+        await Services.GetRequiredService<ScanRunRepository>().PruneOlderThanAsync(TimeSpan.FromDays(90));
         await Services.GetRequiredService<ActivityLogRepository>().PruneOlderThanAsync(TimeSpan.FromDays(30));
 
         // A purchase left in Executing means the process died between claiming it and recording

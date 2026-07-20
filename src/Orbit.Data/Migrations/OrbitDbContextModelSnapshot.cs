@@ -170,6 +170,34 @@ namespace Orbit.Data.Migrations
                     b.ToTable("Purchases");
                 });
 
+            modelBuilder.Entity("Orbit.Data.ScanRunEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ListingsScanned")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Matched")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Purchased")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("ScanTimeUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScanTimeUtc");
+
+                    b.ToTable("ScanRuns");
+                });
+
             modelBuilder.Entity("Orbit.Data.ScanSnapshotEntity", b =>
                 {
                     b.Property<int>("Id")

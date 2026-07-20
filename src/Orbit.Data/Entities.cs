@@ -70,6 +70,19 @@ public sealed class PurchaseEntity
     public DateTime? SoldAtUtc { get; set; }
 }
 
+/// <summary>One completed scan cycle — the structured record behind the Statistics page's
+/// "total scans", "opportunities found" and "average scan time" (the text Activity Log can't
+/// answer those queries).</summary>
+public sealed class ScanRunEntity
+{
+    public int Id { get; set; }
+    public DateTime ScanTimeUtc { get; set; }
+    public int ListingsScanned { get; set; }
+    public int Matched { get; set; }
+    public int Purchased { get; set; }
+    public int DurationMs { get; set; }
+}
+
 public sealed class ActivityLogEntity
 {
     public int Id { get; set; }
