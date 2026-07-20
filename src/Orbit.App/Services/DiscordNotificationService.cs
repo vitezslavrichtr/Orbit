@@ -26,9 +26,17 @@ namespace Orbit.App.Services;
 ///    re-read from settings/vault on every send, so toggling a setting takes effect immediately.
 /// </summary>
 public sealed class DiscordNotificationService(
-    Func<ScanSettings> settingsProvider, SecretVault vault, ILogger<DiscordNotificationService> logger)
+    Func<ScanSettings> settingsProvider, SecretVault vault, ILogger<DiscordNotificationService> logger,
+    ActivityLogRepository activityLog)
 {
     private const string ApiBase = "https://discord.com/api/v10";
+
+    // Delivery failures otherwise only reach a Debug logger that doesn't exist in the published
+    // build, so a deleted webhook or reset token would silently stop alerts forever. Surface them
+    // to the Activity Log, throttled so a persistent outage doesn't flood it.
+    private static readonly TimeSpan FailureLogCooldown = TimeSpan.FromMinutes(10);
+    private DateTime _lastFailureLogUtc = DateTime.MinValue;
+    private readonly object _failureLogLock = new();
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private static readonly TimeSpan MinSendInterval = TimeSpan.FromSeconds(1);
@@ -135,25 +143,55 @@ public sealed class DiscordNotificationService(
         var settings = settingsProvider();
         var payload = BuildPayload(title, color, fields, description);
 
-        var sends = new List<Task>();
+        var sends = new List<Task<(string Channel, bool Ok, string Message)>>();
         if (settings.DiscordNotificationsEnabled && IsValidWebhookUrl(settings.DiscordWebhookUrl))
-            sends.Add(SendWebhookAsync(settings.DiscordWebhookUrl, payload));
+            sends.Add(Tagged("webhook", SendWebhookAsync(settings.DiscordWebhookUrl, payload)));
 
         if (settings.DiscordDmEnabled && IsValidUserId(settings.DiscordUserId))
         {
             var token = vault.GetSecret(CredentialKeys.DiscordBotToken);
             if (!string.IsNullOrWhiteSpace(token))
-                sends.Add(SendDmAsync(token, settings.DiscordUserId, payload));
+                sends.Add(Tagged("bot DM", SendDmAsync(token, settings.DiscordUserId, payload)));
         }
 
-        if (sends.Count > 0) await Task.WhenAll(sends);
+        if (sends.Count == 0) return;
+
+        var results = await Task.WhenAll(sends);
+        var failures = results.Where(r => !r.Ok).ToList();
+        if (failures.Count > 0)
+            await ReportFailureAsync($"{string.Join(" & ", failures.Select(f => f.Channel))}: {failures[0].Message}");
     }
 
-    private async Task SendDmAsync(string botToken, string userId, object payload)
+    private static async Task<(string Channel, bool Ok, string Message)> Tagged(string channel, Task<(bool Ok, string Message)> send)
     {
-        var (channelId, _) = await OpenDmChannelAsync(botToken, userId);
-        if (channelId is null) return;
-        await SendDmMessageAsync(botToken, channelId, payload);
+        var (ok, message) = await send;
+        return (channel, ok, message);
+    }
+
+    /// <summary>Logs a delivery failure to the Activity Log, throttled to at most once per window.</summary>
+    private async Task ReportFailureAsync(string detail)
+    {
+        lock (_failureLogLock)
+        {
+            if (DateTime.UtcNow - _lastFailureLogUtc < FailureLogCooldown) return;
+            _lastFailureLogUtc = DateTime.UtcNow;
+        }
+        try
+        {
+            await activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+                $"Discord notification not delivered ({detail}). Alerts may be silently failing — check the Profile page.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to log Discord delivery failure");
+        }
+    }
+
+    private async Task<(bool Ok, string Message)> SendDmAsync(string botToken, string userId, object payload)
+    {
+        var (channelId, error) = await OpenDmChannelAsync(botToken, userId);
+        if (channelId is null) return (false, error ?? "could not open a DM channel");
+        return await SendDmMessageAsync(botToken, channelId, payload);
     }
 
     /// <summary>Opens (or reuses a cached) DM channel with the target user. Requires the bot to

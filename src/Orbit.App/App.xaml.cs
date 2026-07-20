@@ -62,7 +62,8 @@ public partial class App : Application
         services.AddSingleton(sp => new DiscordNotificationService(
             () => sp.GetRequiredService<AppSettingsService>().ScanSettings,
             sp.GetRequiredService<Orbit.Security.SecretVault>(),
-            sp.GetRequiredService<ILogger<DiscordNotificationService>>()));
+            sp.GetRequiredService<ILogger<DiscordNotificationService>>(),
+            sp.GetRequiredService<ActivityLogRepository>()));
         services.AddSingleton<ProfileViewModel>();
         services.AddSingleton<NotificationCoordinator>();
 
