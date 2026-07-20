@@ -64,5 +64,6 @@ public enum ActivityEventType
     SettingsChanged,
     // Appended last: ActivityLog rows store this enum as an int, so existing DB rows keep
     // their meaning only if new values never reorder the ones above.
-    PurchaseApprovalBlocked
+    PurchaseApprovalBlocked,
+    WatchlistAlert
 }

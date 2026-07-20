@@ -131,6 +131,11 @@
                                         <svgc:SvgViewbox Source="/Assets/Icons/stats.svg" Width="24" Height="24" />
                                     </Button>
                                     <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
+                                            HorizontalAlignment="Center" ToolTip="Watchlist (favorite skins + price/float/profit alerts)"
+                                            Command="{Binding NavigateWatchlistCommand}">
+                                        <svgc:SvgViewbox Source="/Assets/Icons/watchlist.svg" Width="24" Height="24" />
+                                    </Button>
+                                    <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
                                             HorizontalAlignment="Center" ToolTip="Settings (Filter, Blacklist, Price, %)"
                                             Command="{Binding NavigateSettingsCommand}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/settings.svg" Width="25" Height="25" />
@@ -163,6 +168,8 @@
                                                  Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Portfolio}" />
                             <views:StatisticsView DataContext="{Binding Statistics}"
                                                   Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Statistics}" />
+                            <views:WatchlistView DataContext="{Binding Watchlist}"
+                                                 Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Watchlist}" />
                             <views:SettingsView DataContext="{Binding Settings}"
                                                  Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Settings}" />
                             <views:ApiCredentialsView DataContext="{Binding Api}"

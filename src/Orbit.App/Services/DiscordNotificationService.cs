@@ -66,6 +66,19 @@ public sealed class DiscordNotificationService(
         return DispatchAsync("Opportunity Found", ColorGreen, fields, ListingLink(listing.Marketplace, listing.Id));
     }
 
+    public Task NotifyWatchlistAsync(string watchLabel, Listing listing, ProfitBreakdown profit)
+    {
+        var fields = new List<EmbedField>
+        {
+            new("Watch", watchLabel, false),
+            new("Item", listing.SkinName, false),
+            new("Listed Price", listing.ListedPrice.ToString("0.00"), true),
+            new("Profit", FormatPercent(profit.ProfitPercent), true),
+        };
+        if (listing.Float is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####"), true));
+        return DispatchAsync("Watchlist Hit", ColorBlue, fields, ListingLink(listing.Marketplace, listing.Id));
+    }
+
     public Task NotifyPendingApprovalAsync(PurchaseEntity purchase) =>
         DispatchAsync("Pending Purchase Approval", ColorOrange, PurchaseFields(purchase),
             ListingLink(purchase.Marketplace, purchase.ListingId));

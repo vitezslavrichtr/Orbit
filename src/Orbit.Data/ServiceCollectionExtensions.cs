@@ -17,6 +17,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SettingsRepository>();
         services.AddSingleton<BlacklistRepository>();
         services.AddSingleton<PriceHistoryRepository>();
+        services.AddSingleton<WatchlistRepository>();
 
         return services;
     }

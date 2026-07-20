@@ -46,6 +46,7 @@ public partial class App : Application
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<PortfolioViewModel>();
         services.AddSingleton<StatisticsViewModel>();
+        services.AddSingleton<WatchlistViewModel>();
         services.AddSingleton<MainWindow>();
 
         services.AddSingleton<FiltersTabViewModel>();

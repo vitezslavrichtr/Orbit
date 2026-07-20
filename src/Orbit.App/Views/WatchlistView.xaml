@@ -1,0 +1,105 @@
+<UserControl x:Class="Orbit.App.Views.WatchlistView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:Orbit.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:WatchlistViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+
+            <TextBlock Text="Watchlist" FontSize="24" FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                       Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,4" />
+            <TextBlock Text="Get an alert (desktop + Discord) when a scanned listing matches a watched skin and thresholds."
+                       FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                       Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,16" TextWrapping="Wrap" />
+
+            <!-- Add form -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18">
+                <StackPanel>
+                    <TextBlock Text="Add a watch" Style="{StaticResource KickerStyle}" />
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="SKIN NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding SkinNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding MaxPriceInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="MAX FLOAT" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding MaxFloatInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="6">
+                            <TextBlock Text="MIN PROFIT %" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding MinProfitInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="Add to watchlist" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AddCommand}" />
+                        <TextBlock Text="{Binding AddError}" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12.94"
+                                   FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource DangerRedBrush}"
+                                   Visibility="{Binding AddError, Converter={StaticResource EmptyToCollapsedConverter}}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Empty state -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="24" Margin="0,0,0,20"
+                    Visibility="{Binding HasEntries, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                <TextBlock Text="Nothing on your watchlist yet. Add a skin above to get alerted when it shows up cheap."
+                           TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" Foreground="{StaticResource TextMutedBrush}" />
+            </Border>
+
+            <!-- Entries -->
+            <ItemsControl ItemsSource="{Binding Entries}" Margin="0,0,0,20"
+                          Visibility="{Binding HasEntries, Converter={StaticResource BoolToVisibilityConverter}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:WatchlistRow">
+                        <Border Background="{StaticResource CardBackgroundBrush}" CornerRadius="12" Padding="18,14" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SkinName}" FontSize="15"
+                                               FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <TextBlock Text="{Binding ThresholdsLabel}" Margin="0,3,0,0" FontSize="12.94"
+                                               FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding LastAlertedLabel}" Margin="0,2,0,0" FontSize="11.5"
+                                               FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
+                                </StackPanel>
+
+                                <Button Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Content="{Binding Enabled, Converter={StaticResource EnabledPausedConverter}}"
+                                        Command="{Binding DataContext.ToggleEnabledCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding Id}" />
+                                <Button Grid.Column="2" VerticalAlignment="Center" Content="Remove"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding Id}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

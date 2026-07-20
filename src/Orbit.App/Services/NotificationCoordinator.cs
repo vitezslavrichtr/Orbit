@@ -66,6 +66,14 @@ public sealed class NotificationCoordinator : IDisposable
         engine.ListingEvaluated += OnListingEvaluated;
         engine.PurchaseOccurred += OnPurchaseOccurred;
         engine.ScanError += OnScanError;
+        engine.WatchlistAlertRaised += OnWatchlistAlert;
+    }
+
+    private void OnWatchlistAlert(object? sender, WatchlistAlertEventArgs e)
+    {
+        ShowToast("Watchlist hit",
+            $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})", playSound: true);
+        _ = _discord.NotifyWatchlistAsync(e.WatchLabel, e.Listing, e.Profit);
     }
 
     private void ShowTrayMenu() => _dispatcher.Invoke(() =>

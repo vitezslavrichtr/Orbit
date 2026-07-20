@@ -11,6 +11,7 @@ public sealed class OrbitDbContext(DbContextOptions<OrbitDbContext> options) : D
     public DbSet<ActivityLogEntity> ActivityLog => Set<ActivityLogEntity>();
     public DbSet<BlacklistEntity> Blacklist => Set<BlacklistEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
+    public DbSet<WatchlistEntity> Watchlist => Set<WatchlistEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -104,3 +104,17 @@ public sealed class SettingEntity
     public string Key { get; set; } = "";
     public string Value { get; set; } = "";
 }
+
+/// <summary>A watched skin with optional alert thresholds. The scan loop raises an alert when a
+/// listing matches (see Orbit.Core WatchlistMatcher); LastAlertedAtUtc throttles repeat alerts.</summary>
+public sealed class WatchlistEntity
+{
+    public int Id { get; set; }
+    public string SkinName { get; set; } = "";
+    public decimal? MaxPrice { get; set; }
+    public double? MaxFloat { get; set; }
+    public decimal? MinProfitPercent { get; set; }
+    public bool Enabled { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime? LastAlertedAtUtc { get; set; }
+}

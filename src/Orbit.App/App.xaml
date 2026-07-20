@@ -13,6 +13,7 @@
 
             <conv:EmptyToCollapsedConverter x:Key="EmptyToCollapsedConverter" />
             <conv:BoolToStartStopConverter x:Key="BoolToStartStopConverter" />
+            <conv:EnabledPausedConverter x:Key="EnabledPausedConverter" />
             <conv:RangeEqualityConverter x:Key="RangeEqualityConverter" />
             <conv:CountToEmptyStateVisibilityConverter x:Key="CountToEmptyStateVisibilityConverter" />
             <conv:EnumEqualityConverter x:Key="EnumEqualityConverter" />

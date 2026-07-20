@@ -272,6 +272,39 @@ namespace Orbit.Data.Migrations
 
                     b.ToTable("Settings");
                 });
+
+            modelBuilder.Entity("Orbit.Data.WatchlistEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastAlertedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("MaxFloat")
+                        .HasColumnType("REAL");
+
+                    b.Property<decimal?>("MaxPrice")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("MinProfitPercent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SkinName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Watchlist");
+                });
 #pragma warning restore 612, 618
         }
     }
