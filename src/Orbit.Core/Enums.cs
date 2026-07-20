@@ -43,7 +43,10 @@ public enum PurchaseStatus
     // yet. Guards against double-spend — a row in this state is NOT re-approvable. If the process
     // dies mid-buy it stays Executing and is surfaced at startup for manual reconciliation rather
     // than silently re-bought.
-    Executing
+    Executing,
+    // A previously-filled holding the user has recorded as sold. Carries SalePrice / SaleFeeRate /
+    // SoldAtUtc so realized profit, ROI and hold time can be computed from the row alone.
+    Sold
 }
 
 public enum ActivityEventType

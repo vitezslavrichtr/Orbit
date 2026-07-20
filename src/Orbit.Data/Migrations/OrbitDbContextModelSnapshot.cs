@@ -122,6 +122,9 @@ namespace Orbit.Data.Migrations
                     b.Property<decimal>("ExpectedProfitPercent")
                         .HasColumnType("TEXT");
 
+                    b.Property<double?>("Float")
+                        .HasColumnType("REAL");
+
                     b.Property<string>("ListingId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -132,14 +135,32 @@ namespace Orbit.Data.Migrations
                     b.Property<decimal>("PurchasePrice")
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("SaleFeeRate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("SalePrice")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SkinName")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SoldAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Souvenir")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("StatTrak")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("TradeMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Wear")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");

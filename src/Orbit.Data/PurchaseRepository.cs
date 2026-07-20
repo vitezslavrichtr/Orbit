@@ -113,4 +113,46 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
             .OrderByDescending(p => p.CreatedAtUtc)
             .ToListAsync(ct);
     }
+
+    /// <summary>
+    /// Current inventory: filled purchases (real or simulated, per <paramref name="tradeMode"/>)
+    /// that haven't been recorded as sold yet.
+    /// </summary>
+    public async Task<List<PurchaseEntity>> GetHoldingsAsync(TradeMode? tradeMode = null, CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var query = db.Purchases.Where(p =>
+            p.Status == PurchaseStatus.Filled || p.Status == PurchaseStatus.SimulatedFilled);
+        if (tradeMode is { } mode) query = query.Where(p => p.TradeMode == mode);
+        return await query.OrderByDescending(p => p.CompletedAtUtc ?? p.CreatedAtUtc).ToListAsync(ct);
+    }
+
+    /// <summary>Completed round trips (recorded as sold), newest first.</summary>
+    public async Task<List<PurchaseEntity>> GetSoldAsync(TradeMode? tradeMode = null, CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var query = db.Purchases.Where(p => p.Status == PurchaseStatus.Sold);
+        if (tradeMode is { } mode) query = query.Where(p => p.TradeMode == mode);
+        return await query.OrderByDescending(p => p.SoldAtUtc).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Records a filled holding as sold. Only a Filled/SimulatedFilled row can be sold, so a
+    /// double-submit or selling an already-sold/pending item is a no-op that returns false.
+    /// </summary>
+    public async Task<bool> MarkSoldAsync(
+        int purchaseId, decimal salePrice, decimal saleFeeRate, DateTime soldAtUtc, CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var purchase = await db.Purchases.FindAsync([purchaseId], ct);
+        if (purchase is null) return false;
+        if (purchase.Status is not (PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled)) return false;
+
+        purchase.Status = PurchaseStatus.Sold;
+        purchase.SalePrice = salePrice;
+        purchase.SaleFeeRate = saleFeeRate;
+        purchase.SoldAtUtc = soldAtUtc;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
 }
