@@ -24,6 +24,11 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     public string LogoAsset { get; }
     public string PlaceholderHint { get; }
 
+    /// <summary>Only CSFloat is mandatory — it's the only marketplace Orbit scans and buys from.
+    /// Everything else is a price-data source that improves the pricing estimate when configured
+    /// but is otherwise silently skipped, so a new user shouldn't be blocked by them.</summary>
+    public string RequirementLabel { get; }
+
     [ObservableProperty] private string _keyInput = "";
     [ObservableProperty] private string _maskedKey = "";
     [ObservableProperty] private CredentialStatus _status = CredentialStatus.NotConfigured;
@@ -47,12 +52,14 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
         SecretVault vault,
         ActivityLogRepository activityLog,
         Func<string?, CancellationToken, Task<(bool Success, string Message)>> testAsync,
-        string placeholderHint = "API Key...")
+        string placeholderHint = "API Key...",
+        bool isRequired = false)
     {
         Marketplace = marketplace;
         DisplayName = displayName;
         LogoAsset = logoAsset;
         PlaceholderHint = placeholderHint;
+        RequirementLabel = isRequired ? "Required for scanning & purchases" : "Optional — improves pricing accuracy";
         _secretKey = secretKey;
         _vault = vault;
         _activityLog = activityLog;

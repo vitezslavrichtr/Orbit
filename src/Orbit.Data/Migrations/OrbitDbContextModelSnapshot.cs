@@ -122,6 +122,9 @@ namespace Orbit.Data.Migrations
                     b.Property<decimal>("ExpectedProfitPercent")
                         .HasColumnType("TEXT");
 
+                    b.Property<double?>("Float")
+                        .HasColumnType("REAL");
+
                     b.Property<string>("ListingId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -132,9 +135,24 @@ namespace Orbit.Data.Migrations
                     b.Property<decimal>("PurchasePrice")
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("SaleFeeRate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("SalePrice")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SkinName")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SoldAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Souvenir")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("StatTrak")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
@@ -142,11 +160,42 @@ namespace Orbit.Data.Migrations
                     b.Property<int>("TradeMode")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Wear")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssetId");
 
                     b.ToTable("Purchases");
+                });
+
+            modelBuilder.Entity("Orbit.Data.ScanRunEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ListingsScanned")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Matched")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Purchased")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("ScanTimeUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScanTimeUtc");
+
+                    b.ToTable("ScanRuns");
                 });
 
             modelBuilder.Entity("Orbit.Data.ScanSnapshotEntity", b =>
@@ -222,6 +271,39 @@ namespace Orbit.Data.Migrations
                     b.HasKey("Key");
 
                     b.ToTable("Settings");
+                });
+
+            modelBuilder.Entity("Orbit.Data.WatchlistEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastAlertedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("MaxFloat")
+                        .HasColumnType("REAL");
+
+                    b.Property<decimal?>("MaxPrice")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("MinProfitPercent")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SkinName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Watchlist");
                 });
 #pragma warning restore 612, 618
         }

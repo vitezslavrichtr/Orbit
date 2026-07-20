@@ -22,12 +22,14 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] private bool _discordEnabled = true;
     [ObservableProperty] private string _discordWebhookUrl = "";
     [ObservableProperty] private string _statusMessage = "";
+    [ObservableProperty] private bool _statusIsError;
 
     [ObservableProperty] private bool _dmEnabled = true;
     [ObservableProperty] private string _discordUserId = "";
     [ObservableProperty] private string _botTokenInput = "";
     [ObservableProperty] private string _maskedBotToken = "";
     [ObservableProperty] private string _dmStatusMessage = "";
+    [ObservableProperty] private bool _dmStatusIsError;
 
     public string BotTokenPlaceholderOrMasked => string.IsNullOrEmpty(MaskedBotToken) ? "Bot token..." : MaskedBotToken;
 
@@ -91,6 +93,7 @@ public partial class ProfileViewModel : ObservableObject
         }
 
         StatusMessage = "Saved.";
+        StatusIsError = false;
     }
 
     [RelayCommand]
@@ -99,16 +102,19 @@ public partial class ProfileViewModel : ObservableObject
         _vault.RemoveSecret(CredentialKeys.DiscordBotToken);
         RefreshMaskedBotToken();
         DmStatusMessage = "Bot token removed.";
+        DmStatusIsError = false;
     }
 
     [RelayCommand]
     private async Task TestWebhookAsync()
     {
         StatusMessage = "Sending test notification...";
+        StatusIsError = false;
         var (ok, message) = await _discord.TestWebhookAsync(DiscordWebhookUrl.Trim());
         StatusMessage = ok
             ? "Test delivered — check your Discord channel."
             : $"Test failed: {message}.";
+        StatusIsError = !ok;
     }
 
     [RelayCommand]
@@ -120,13 +126,16 @@ public partial class ProfileViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(token))
         {
             DmStatusMessage = "Test failed: no bot token saved yet — type or save one first.";
+            DmStatusIsError = true;
             return;
         }
 
         DmStatusMessage = "Sending test message...";
+        DmStatusIsError = false;
         var (ok, message) = await _discord.TestDmAsync(token, DiscordUserId.Trim());
         DmStatusMessage = ok
             ? "Test delivered — check your Discord DMs."
             : $"Test failed: {message}.";
+        DmStatusIsError = !ok;
     }
 }

@@ -30,6 +30,7 @@ public sealed class NotificationCoordinator : IDisposable
     private static readonly TimeSpan ApiErrorCooldown = TimeSpan.FromSeconds(60);
     private DateTime _lastOpportunityAlertUtc = DateTime.MinValue;
     private DateTime _lastApiErrorAlertUtc = DateTime.MinValue;
+    private bool _firstHideNoticeShown;
 
     /// <summary>Raised when the user left-clicks the tray icon or picks "Open Orbit" — the
     /// window should be restored and brought to the front.</summary>
@@ -59,10 +60,33 @@ public sealed class NotificationCoordinator : IDisposable
             if (args.Button == System.Windows.Forms.MouseButtons.Left) OpenRequested?.Invoke(this, EventArgs.Empty);
             else if (args.Button == System.Windows.Forms.MouseButtons.Right) ShowTrayMenu();
         };
+        // Clicking the toast itself (e.g. "open Orbit to approve") should restore the window —
+        // otherwise the user has to go hunt for the tray icon after being told to open Orbit.
+        _trayIcon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
 
         engine.ListingEvaluated += OnListingEvaluated;
         engine.PurchaseOccurred += OnPurchaseOccurred;
         engine.ScanError += OnScanError;
+        engine.WatchlistAlertRaised += OnWatchlistAlert;
+    }
+
+    /// <summary>
+    /// Closing the window only hides it — Orbit (and any Live/AutoBuy scanning) keeps running in
+    /// the tray, but nothing ever told a first-time user that. Call once, right before the first
+    /// Hide(); a no-op every time after.
+    /// </summary>
+    public void ShowFirstHideNoticeOnce()
+    {
+        if (_firstHideNoticeShown) return;
+        _firstHideNoticeShown = true;
+        ShowToast("Orbit is still running", "Scanning continues in the background — right-click the tray icon to exit.", playSound: false);
+    }
+
+    private void OnWatchlistAlert(object? sender, WatchlistAlertEventArgs e)
+    {
+        ShowToast("Watchlist hit",
+            $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})", playSound: true);
+        _ = _discord.NotifyWatchlistAsync(e.WatchLabel, e.Listing, e.Profit);
     }
 
     private void ShowTrayMenu() => _dispatcher.Invoke(() =>
@@ -84,17 +108,18 @@ public sealed class NotificationCoordinator : IDisposable
     {
         if (!e.MatchedFilter) return;
 
+        // Discord used to fire unconditionally below even though the setting is named "Notify on
+        // every match" — the noisiest channel was the one that couldn't be turned off. Checked
+        // before the cooldown too, so a disabled setting doesn't consume the cooldown for nothing.
+        if (!_settings.ScanSettings.NotifyOnMatch) return;
+
         var now = DateTime.UtcNow;
         if (now - _lastOpportunityAlertUtc < OpportunityCooldown) return;
         _lastOpportunityAlertUtc = now;
 
-        if (_settings.ScanSettings.NotifyOnMatch)
-        {
-            ShowToast("Opportunity found",
-                $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
-                playSound: false);
-        }
-
+        ShowToast("Opportunity found",
+            $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
+            playSound: false);
         _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit);
     }
 
@@ -104,6 +129,12 @@ public sealed class NotificationCoordinator : IDisposable
 
         switch (p.Status)
         {
+            case PurchaseStatus.PendingConfirmation when e.Reason is { } blockReason:
+                // A blocked approval (over a cap, emergency stop) — tell the user why the Approve
+                // click didn't buy instead of leaving it looking like a dead button.
+                ShowToast("Approval blocked", $"{p.SkinName}: {blockReason}", playSound: true);
+                break;
+
             case PurchaseStatus.PendingConfirmation:
                 ShowToast("Approval needed",
                     $"{p.SkinName} for {p.PurchasePrice:0.00} — open Orbit to approve", playSound: true);

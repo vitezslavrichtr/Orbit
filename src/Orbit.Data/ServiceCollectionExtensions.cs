@@ -12,10 +12,12 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<PurchaseRepository>();
         services.AddSingleton<ScanSnapshotRepository>();
+        services.AddSingleton<ScanRunRepository>();
         services.AddSingleton<ActivityLogRepository>();
         services.AddSingleton<SettingsRepository>();
         services.AddSingleton<BlacklistRepository>();
         services.AddSingleton<PriceHistoryRepository>();
+        services.AddSingleton<WatchlistRepository>();
 
         return services;
     }

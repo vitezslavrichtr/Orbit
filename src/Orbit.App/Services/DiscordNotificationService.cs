@@ -26,9 +26,17 @@ namespace Orbit.App.Services;
 ///    re-read from settings/vault on every send, so toggling a setting takes effect immediately.
 /// </summary>
 public sealed class DiscordNotificationService(
-    Func<ScanSettings> settingsProvider, SecretVault vault, ILogger<DiscordNotificationService> logger)
+    Func<ScanSettings> settingsProvider, SecretVault vault, ILogger<DiscordNotificationService> logger,
+    ActivityLogRepository activityLog)
 {
     private const string ApiBase = "https://discord.com/api/v10";
+
+    // Delivery failures otherwise only reach a Debug logger that doesn't exist in the published
+    // build, so a deleted webhook or reset token would silently stop alerts forever. Surface them
+    // to the Activity Log, throttled so a persistent outage doesn't flood it.
+    private static readonly TimeSpan FailureLogCooldown = TimeSpan.FromMinutes(10);
+    private DateTime _lastFailureLogUtc = DateTime.MinValue;
+    private readonly object _failureLogLock = new();
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private static readonly TimeSpan MinSendInterval = TimeSpan.FromSeconds(1);
@@ -40,9 +48,12 @@ public sealed class DiscordNotificationService(
     private DateTime _lastDmSendUtc = DateTime.MinValue;
 
     // A DM channel id is stable for a given (bot, user) pair — cache it so a burst of alerts
-    // doesn't re-open the channel on every send.
+    // doesn't re-open the channel on every send. Keyed on the token too (not just the user id):
+    // resetting a leaked bot token used to leave the old bot's channel id cached, so every send
+    // kept using the new token against a channel that belonged to the old bot and failed forever.
     private string? _cachedDmChannelId;
     private string? _cachedDmUserId;
+    private string? _cachedDmToken;
 
     public const int ColorGreen = 0x1EEF24;
     public const int ColorOrange = 0xFF9D00;
@@ -53,17 +64,32 @@ public sealed class DiscordNotificationService(
 
     public Task NotifyOpportunityAsync(Listing listing, ProfitBreakdown profit)
     {
+        var symbol = CurrencySymbol(settingsProvider().DisplayCurrency);
         var fields = new List<EmbedField>
         {
             new("Item", listing.SkinName, false),
-            new("Listed Price", listing.ListedPrice.ToString("0.00"), true),
-            new("Estimated Value", profit.EstimatedSellPrice.ToString("0.00"), true),
+            new("Listed Price", $"{symbol}{listing.ListedPrice:0.00}", true),
+            new("Estimated Value", $"{symbol}{profit.EstimatedSellPrice:0.00}", true),
             new("Profit", FormatPercent(profit.ProfitPercent), true),
             new("Marketplace", listing.Marketplace.ToString(), true),
         };
         if (listing.Float is { } f) fields.Insert(4, new EmbedField("Float", f.ToString("0.####"), true));
 
         return DispatchAsync("Opportunity Found", ColorGreen, fields, ListingLink(listing.Marketplace, listing.Id));
+    }
+
+    public Task NotifyWatchlistAsync(string watchLabel, Listing listing, ProfitBreakdown profit)
+    {
+        var symbol = CurrencySymbol(settingsProvider().DisplayCurrency);
+        var fields = new List<EmbedField>
+        {
+            new("Watch", watchLabel, false),
+            new("Item", listing.SkinName, false),
+            new("Listed Price", $"{symbol}{listing.ListedPrice:0.00}", true),
+            new("Profit", FormatPercent(profit.ProfitPercent), true),
+        };
+        if (listing.Float is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####"), true));
+        return DispatchAsync("Watchlist Hit", ColorBlue, fields, ListingLink(listing.Marketplace, listing.Id));
     }
 
     public Task NotifyPendingApprovalAsync(PurchaseEntity purchase) =>
@@ -108,46 +134,107 @@ public sealed class DiscordNotificationService(
             [new EmbedField("Status", "Orbit can message you directly.", false)], null));
     }
 
-    private List<EmbedField> PurchaseFields(PurchaseEntity p) =>
-    [
-        new("Item", p.SkinName, false),
-        new("Listed Price", p.PurchasePrice.ToString("0.00"), true),
-        new("Estimated Value", p.EstimatedSellPrice.ToString("0.00"), true),
-        new("Profit", FormatPercent(p.ExpectedProfitPercent), true),
-        new("Marketplace", p.Marketplace.ToString(), true),
-    ];
+    private List<EmbedField> PurchaseFields(PurchaseEntity p)
+    {
+        var symbol = CurrencySymbol(settingsProvider().DisplayCurrency);
+        var fields = new List<EmbedField>
+        {
+            new("Item", p.SkinName, false),
+            new("Listed Price", $"{symbol}{p.PurchasePrice:0.00}", true),
+            new("Estimated Value", $"{symbol}{p.EstimatedSellPrice:0.00}", true),
+            new("Profit", FormatPercent(p.ExpectedProfitPercent), true),
+            new("Marketplace", p.Marketplace.ToString(), true),
+        };
+        if (p.Float is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####"), true));
+        return fields;
+    }
+
+    /// <summary>Prefix symbol matching the display-currency convention used across the app's
+    /// other views (Dashboard/Portfolio/Statistics) — bare numbers were ambiguous currency-wise.</summary>
+    private static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
+    {
+        "USD" => "$",
+        "EUR" => "€",
+        "GBP" => "£",
+        _ => "",
+    };
 
     private async Task DispatchAsync(string title, int color, List<EmbedField> fields, string? description)
     {
-        var settings = settingsProvider();
-        var payload = BuildPayload(title, color, fields, description);
-
-        var sends = new List<Task>();
-        if (settings.DiscordNotificationsEnabled && IsValidWebhookUrl(settings.DiscordWebhookUrl))
-            sends.Add(SendWebhookAsync(settings.DiscordWebhookUrl, payload));
-
-        if (settings.DiscordDmEnabled && IsValidUserId(settings.DiscordUserId))
+        // Every path below already catches its own expected failure modes (HTTP errors, 429s,
+        // unreachable Discord); this outer guard exists only for the unexpected ones — e.g.
+        // vault.GetSecret hitting a locked/corrupt secrets.dat (IOException isn't one of the
+        // types SecretVault.ReadStore swallows). Every caller fires-and-forgets this method
+        // (`_ = _discord.NotifyXAsync(...)`), so anything escaping here becomes an unobserved
+        // task exception and the notification silently vanishes with no trace anywhere.
+        try
         {
-            var token = vault.GetSecret(CredentialKeys.DiscordBotToken);
-            if (!string.IsNullOrWhiteSpace(token))
-                sends.Add(SendDmAsync(token, settings.DiscordUserId, payload));
-        }
+            var settings = settingsProvider();
+            var payload = BuildPayload(title, color, fields, description);
 
-        if (sends.Count > 0) await Task.WhenAll(sends);
+            var sends = new List<Task<(string Channel, bool Ok, string Message)>>();
+            if (settings.DiscordNotificationsEnabled && IsValidWebhookUrl(settings.DiscordWebhookUrl))
+                sends.Add(Tagged("webhook", SendWebhookAsync(settings.DiscordWebhookUrl, payload)));
+
+            if (settings.DiscordDmEnabled && IsValidUserId(settings.DiscordUserId))
+            {
+                var token = vault.GetSecret(CredentialKeys.DiscordBotToken);
+                if (!string.IsNullOrWhiteSpace(token))
+                    sends.Add(Tagged("bot DM", SendDmAsync(token, settings.DiscordUserId, payload)));
+            }
+
+            if (sends.Count == 0) return;
+
+            var results = await Task.WhenAll(sends);
+            var failures = results.Where(r => !r.Ok).ToList();
+            if (failures.Count > 0)
+                await ReportFailureAsync($"{string.Join(" & ", failures.Select(f => f.Channel))}: {failures[0].Message}");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Discord dispatch failed unexpectedly");
+            await ReportFailureAsync($"unexpected error ({ex.GetType().Name})");
+        }
     }
 
-    private async Task SendDmAsync(string botToken, string userId, object payload)
+    private static async Task<(string Channel, bool Ok, string Message)> Tagged(string channel, Task<(bool Ok, string Message)> send)
     {
-        var (channelId, _) = await OpenDmChannelAsync(botToken, userId);
-        if (channelId is null) return;
-        await SendDmMessageAsync(botToken, channelId, payload);
+        var (ok, message) = await send;
+        return (channel, ok, message);
+    }
+
+    /// <summary>Logs a delivery failure to the Activity Log, throttled to at most once per window.</summary>
+    private async Task ReportFailureAsync(string detail)
+    {
+        lock (_failureLogLock)
+        {
+            if (DateTime.UtcNow - _lastFailureLogUtc < FailureLogCooldown) return;
+            _lastFailureLogUtc = DateTime.UtcNow;
+        }
+        try
+        {
+            await activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+                $"Discord notification not delivered ({detail}). Alerts may be silently failing — check the Profile page.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to log Discord delivery failure");
+        }
+    }
+
+    private async Task<(bool Ok, string Message)> SendDmAsync(string botToken, string userId, object payload)
+    {
+        var (channelId, error) = await OpenDmChannelAsync(botToken, userId);
+        if (channelId is null) return (false, error ?? "could not open a DM channel");
+        return await SendDmMessageAsync(botToken, channelId, payload);
     }
 
     /// <summary>Opens (or reuses a cached) DM channel with the target user. Requires the bot to
     /// share at least one server with that user — Discord rejects DMs otherwise.</summary>
     private async Task<(string? ChannelId, string? Error)> OpenDmChannelAsync(string botToken, string userId)
     {
-        if (_cachedDmChannelId is not null && _cachedDmUserId == userId) return (_cachedDmChannelId, null);
+        if (_cachedDmChannelId is not null && _cachedDmUserId == userId && _cachedDmToken == botToken)
+            return (_cachedDmChannelId, null);
 
         try
         {
@@ -175,6 +262,7 @@ public sealed class DiscordNotificationService(
             var channelId = doc.RootElement.GetProperty("id").GetString();
             _cachedDmChannelId = channelId;
             _cachedDmUserId = userId;
+            _cachedDmToken = botToken;
             return (channelId, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)
@@ -259,7 +347,14 @@ public sealed class DiscordNotificationService(
     };
 
     private static bool IsValidWebhookUrl(string url) =>
-        !string.IsNullOrWhiteSpace(url) && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        // Must be an actual Discord webhook, not just any https URL — otherwise a mistyped or
+        // maliciously-imported URL would send item names, prices, and profit margins to an
+        // arbitrary host. Matches https://discord.com|discordapp.com/api/webhooks/...
+        !string.IsNullOrWhiteSpace(url)
+        && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host is "discord.com" or "discordapp.com" or "canary.discord.com" or "ptb.discord.com"
+        && uri.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsValidUserId(string userId) =>
         !string.IsNullOrWhiteSpace(userId) && userId.Length is >= 15 and <= 25 && userId.All(char.IsDigit);

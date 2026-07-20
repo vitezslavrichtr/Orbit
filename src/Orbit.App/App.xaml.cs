@@ -44,6 +44,8 @@ public partial class App : Application
         services.AddOrbitMarketplaces();
         services.AddOrbitEngine();
         services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<PortfolioViewModel>();
+        services.AddSingleton<StatisticsViewModel>();
         services.AddSingleton<MainWindow>();
 
         services.AddSingleton<FiltersTabViewModel>();
@@ -59,7 +61,8 @@ public partial class App : Application
         services.AddSingleton(sp => new DiscordNotificationService(
             () => sp.GetRequiredService<AppSettingsService>().ScanSettings,
             sp.GetRequiredService<Orbit.Security.SecretVault>(),
-            sp.GetRequiredService<ILogger<DiscordNotificationService>>()));
+            sp.GetRequiredService<ILogger<DiscordNotificationService>>(),
+            sp.GetRequiredService<ActivityLogRepository>()));
         services.AddSingleton<ProfileViewModel>();
         services.AddSingleton<NotificationCoordinator>();
 
@@ -69,7 +72,20 @@ public partial class App : Application
 
         // A 24/7 scanner writes thousands of rows a day; without pruning orbit.db grows forever.
         await Services.GetRequiredService<ScanSnapshotRepository>().PruneOlderThanAsync(TimeSpan.FromDays(30));
+        await Services.GetRequiredService<ScanRunRepository>().PruneOlderThanAsync(TimeSpan.FromDays(90));
         await Services.GetRequiredService<ActivityLogRepository>().PruneOlderThanAsync(TimeSpan.FromDays(30));
+
+        // A purchase left in Executing means the process died between claiming it and recording
+        // the outcome — we don't know if the money left the account. Surface it for manual
+        // reconciliation instead of silently dropping it or (worse) re-buying it.
+        var purchases = Services.GetRequiredService<PurchaseRepository>();
+        var activity = Services.GetRequiredService<ActivityLogRepository>();
+        foreach (var stuck in await purchases.GetExecutingAsync())
+        {
+            await activity.LogAsync(Orbit.Core.ActivityEventType.PurchaseApprovalBlocked,
+                $"Purchase of {stuck.SkinName} ({stuck.PurchasePrice:0.00}) was interrupted mid-buy — " +
+                "check your CSFloat account to confirm whether it went through before retrying.");
+        }
 
         var settings = Services.GetRequiredService<AppSettingsService>();
         await settings.LoadAsync();
@@ -117,8 +133,10 @@ public partial class App : Application
         _lastDialogAtUtc = now;
         if (sameAsLast) return;
 
+        var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orbit", "crash.log");
         MessageBox.Show(
-            $"Something went wrong, but Orbit will keep running.\n\n{e.Exception.Message}",
+            $"Something went wrong, but Orbit will keep running.\n\n{e.Exception.Message}\n\n" +
+            $"Full details were written to {logPath} — attach it if you report this.",
             "Orbit — unexpected error", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 

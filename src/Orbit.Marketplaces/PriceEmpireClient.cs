@@ -27,7 +27,7 @@ public sealed class PriceEmpireClient(HttpClient httpClient, Func<string?> apiKe
             {
                 Marketplace = Marketplace.PriceEmpire,
                 Capability = "GetReferencePrice",
-                Reason = "No PriceEmpire API key configured. Add one in Settings > API Credentials.",
+                Reason = "No PriceEmpire API key configured. Add one on the API page (the plug icon in the left rail).",
             });
         }
 
@@ -122,7 +122,13 @@ public sealed class PriceEmpireClient(HttpClient httpClient, Func<string?> apiKe
             if (element.TryGetProperty(name, out var prop))
             {
                 if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDecimal(out var value)) return value;
-                if (prop.ValueKind == JsonValueKind.String && decimal.TryParse(prop.GetString(), out var parsed)) return parsed;
+                // API data is always '.'-decimal regardless of the machine's locale — parse it
+                // with InvariantCulture explicitly so a string "12.34" can never be misread as
+                // 1234 (or dropped) if this runs under a comma-decimal culture.
+                if (prop.ValueKind == JsonValueKind.String &&
+                    decimal.TryParse(prop.GetString(), System.Globalization.NumberStyles.Number,
+                        System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                    return parsed;
             }
         }
         return null;

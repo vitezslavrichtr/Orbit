@@ -17,9 +17,11 @@ public sealed class ScanEngine(
     IReadOnlyList<IPriceSource> priceSources,
     AppSettingsService settingsService,
     ScanSnapshotRepository snapshotRepository,
+    ScanRunRepository scanRunRepository,
     PurchaseRepository purchaseRepository,
     ActivityLogRepository activityLog,
     BlacklistRepository blacklistRepository,
+    WatchlistRepository watchlistRepository,
     PurchaseExecutor purchaseExecutor) : IAsyncDisposable
 {
     // Raw per-sale sales history, keyed by market_hash_name — the same regardless of which
@@ -48,6 +50,11 @@ public sealed class ScanEngine(
     public event EventHandler<ListingEvaluatedEventArgs>? ListingEvaluated;
     public event EventHandler<ScanCompletedEventArgs>? ScanCompleted;
     public event EventHandler<ScanErrorEventArgs>? ScanError;
+    public event EventHandler<WatchlistAlertEventArgs>? WatchlistAlertRaised;
+
+    // Per-entry cooldown so a watched skin that keeps matching every scan alerts at most once
+    // per window instead of firing a notification every 30 seconds.
+    private static readonly TimeSpan WatchlistAlertCooldown = TimeSpan.FromMinutes(15);
 
     public event EventHandler<PurchaseEventArgs>? PurchaseOccurred
     {
@@ -115,9 +122,15 @@ public sealed class ScanEngine(
         }
     }
 
+    /// <summary>Runs exactly one scan cycle and returns once it's done — the loop-free entry
+    /// point ScanEngineTests drives directly (internal + InternalsVisibleTo, same pattern
+    /// CSFloatClient uses for its parsers) instead of starting/stopping the real interval loop.</summary>
+    internal Task TriggerScanOnceAsync(CancellationToken ct = default) => RunSingleScanAsync(ct);
+
     private async Task RunSingleScanAsync(CancellationToken ct)
     {
         _fallbackNoticeLoggedThisScan = false;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var listingsResult = await csFloatClient.GetActiveListingsAsync(settingsService.FilterCriteria, ct);
 
         if (listingsResult is MarketplaceResult<IReadOnlyList<Listing>>.LimitationResult limitation)
@@ -138,6 +151,7 @@ public sealed class ScanEngine(
         var purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
         var spentToday = await purchaseRepository.GetSpentTodayAsync(settingsService.SafetySettings.TradeMode, ct);
         var purchasesToday = await purchaseRepository.GetPurchaseCountTodayAsync(settingsService.SafetySettings.TradeMode, ct);
+        var watchEntries = await watchlistRepository.GetEnabledAsync(ct);
 
         int matched = 0, purchased = 0;
         var snapshots = new List<ScanSnapshotEntity>();
@@ -157,6 +171,8 @@ public sealed class ScanEngine(
             var matchesFilter = FilterEngine.Matches(listing, reference, profit, settingsService.FilterCriteria);
 
             ListingEvaluated?.Invoke(this, new ListingEvaluatedEventArgs(listing, reference, profit, matchesFilter));
+
+            await CheckWatchlistAsync(watchEntries, listing, profit, ct);
 
             if (!matchesFilter) continue;
             matched++;
@@ -206,6 +222,16 @@ public sealed class ScanEngine(
         {
             await snapshotRepository.AddRangeAsync(snapshots, ct);
         }
+
+        stopwatch.Stop();
+        await scanRunRepository.AddAsync(new ScanRunEntity
+        {
+            ScanTimeUtc = scanTime.UtcDateTime,
+            ListingsScanned = listings.Count,
+            Matched = matched,
+            Purchased = purchased,
+            DurationMs = (int)stopwatch.ElapsedMilliseconds,
+        }, ct);
 
         await activityLog.LogAsync(ActivityEventType.ScanCompleted,
             $"Scan completed: {listings.Count} listings, {matched} matched filters, {purchased} purchases.", ct);
@@ -326,6 +352,33 @@ public sealed class ScanEngine(
 
         _marketMedianCache[cacheKey] = (medianPrice, sampleSize, marketSources, DateTimeOffset.UtcNow + MarketMedianCacheTtl);
         return (medianPrice, sampleSize, marketSources);
+    }
+
+    /// <summary>
+    /// Fires a watchlist alert for any enabled entry this listing matches, respecting a per-entry
+    /// cooldown. The in-memory entry's LastAlertedAtUtc is bumped too, so a skin matching several
+    /// listings in one scan alerts once, not once per listing.
+    /// </summary>
+    private async Task CheckWatchlistAsync(
+        List<Orbit.Data.WatchlistEntity> entries, Listing listing, ProfitBreakdown profit, CancellationToken ct)
+    {
+        if (entries.Count == 0) return;
+        var now = DateTime.UtcNow;
+
+        foreach (var entry in entries)
+        {
+            if (entry.LastAlertedAtUtc is { } last && now - last < WatchlistAlertCooldown) continue;
+
+            var criteria = new WatchAlertCriteria(entry.SkinName, entry.MaxPrice, entry.MaxFloat, entry.MinProfitPercent);
+            if (!WatchlistMatcher.Matches(criteria, listing.SkinName, listing.ListedPrice, listing.Float, profit.ProfitPercent))
+                continue;
+
+            entry.LastAlertedAtUtc = now;
+            await watchlistRepository.MarkAlertedAsync(entry.Id, now, ct);
+            await activityLog.LogAsync(ActivityEventType.WatchlistAlert,
+                $"Watchlist: {listing.SkinName} at {listing.ListedPrice:0.00} ({profit.ProfitPercent:0.#}% profit) matched \"{entry.SkinName}\".", ct);
+            WatchlistAlertRaised?.Invoke(this, new WatchlistAlertEventArgs(entry.SkinName, listing, profit));
+        }
     }
 
     private async Task LogFallbackNoticeOnceAsync(string reason, CancellationToken ct)

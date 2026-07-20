@@ -30,3 +30,11 @@ public sealed class ScanErrorEventArgs(string message, Exception? exception) : E
     public string Message { get; } = message;
     public Exception? Exception { get; } = exception;
 }
+
+/// <summary>A scanned listing matched a watchlist entry's alert thresholds.</summary>
+public sealed class WatchlistAlertEventArgs(string watchLabel, Listing listing, ProfitBreakdown profit) : EventArgs
+{
+    public string WatchLabel { get; } = watchLabel;
+    public Listing Listing { get; } = listing;
+    public ProfitBreakdown Profit { get; } = profit;
+}

@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Orbit.Core;
 using Orbit.Data;
 using Orbit.Engine;
+using Orbit.Security;
 
 namespace Orbit.App.ViewModels;
 
@@ -17,7 +18,14 @@ public partial class DashboardViewModel : ObservableObject
     private readonly AppSettingsService _settingsService;
     private readonly PurchaseRepository _purchaseRepository;
     private readonly PurchaseExecutor _purchaseExecutor;
+    private readonly PortfolioService _portfolioService;
+    private readonly StatisticsService _statisticsService;
+    private readonly SecretVault _vault;
     private readonly Dispatcher _dispatcher;
+
+    /// <summary>Raised when the user clicks the missing-key banner's "Add key" action — the
+    /// shell handles the actual navigation since this VM has no notion of other pages.</summary>
+    public event EventHandler? ApiKeySetupRequested;
 
     private const int MaxVisibleListings = 5;
 
@@ -44,6 +52,16 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private ChartRange _selectedRange = ChartRange.Week;
     [ObservableProperty] private bool _emergencyStopActive;
 
+    // Real KPIs (were placeholder / expected-profit before).
+    [ObservableProperty] private string _todayProfitLabel = "—";
+    [ObservableProperty] private decimal _todayProfit;
+    [ObservableProperty] private string _unrealizedLabel = "—";
+    [ObservableProperty] private decimal _unrealized;
+    [ObservableProperty] private string _winRateLabel = "—";
+    [ObservableProperty] private string _capitalUsedLabel = "—";
+    [ObservableProperty] private string _opportunitiesTodayLabel = "0";
+    [ObservableProperty] private bool _showMissingKeyBanner;
+
     private int _sessionScans;
     private int _sessionMatches;
     private decimal? _sessionBestPercent;
@@ -51,12 +69,16 @@ public partial class DashboardViewModel : ObservableObject
     public ObservableCollection<double> SparklinePoints { get; } = [];
 
     public DashboardViewModel(ScanEngine scanEngine, AppSettingsService settingsService,
-        PurchaseRepository purchaseRepository, PurchaseExecutor purchaseExecutor)
+        PurchaseRepository purchaseRepository, PurchaseExecutor purchaseExecutor,
+        PortfolioService portfolioService, StatisticsService statisticsService, SecretVault vault)
     {
         _scanEngine = scanEngine;
         _settingsService = settingsService;
         _purchaseRepository = purchaseRepository;
         _purchaseExecutor = purchaseExecutor;
+        _portfolioService = portfolioService;
+        _statisticsService = statisticsService;
+        _vault = vault;
         _dispatcher = Dispatcher.CurrentDispatcher;
 
         _scanEngine.ListingEvaluated += OnListingEvaluated;
@@ -68,11 +90,21 @@ public partial class DashboardViewModel : ObservableObject
         EmergencyStopActive = _settingsService.SafetySettings.EmergencyStop;
     }
 
-    public async Task InitializeAsync()
+    public async Task InitializeAsync() => await RefreshAsync();
+
+    /// <summary>Full refresh: realized equity curve (cheap, DB-only) + portfolio KPIs (values
+    /// holdings against the market, so more expensive) + pending approvals + the missing-key
+    /// check (so the banner disappears the moment the user saves a key and comes back).</summary>
+    public async Task RefreshAsync()
     {
-        await RefreshPeriodSummaryAsync();
+        ShowMissingKeyBanner = !_vault.HasSecret(CredentialKeys.CSFloatApiKey);
+        await RefreshRealizedAsync();
+        await RefreshPortfolioKpisAsync();
         await RefreshPendingApprovalsAsync();
     }
+
+    [RelayCommand]
+    private void GoToApiSetup() => ApiKeySetupRequested?.Invoke(this, EventArgs.Empty);
 
     private async Task RefreshPendingApprovalsAsync()
     {
@@ -176,7 +208,9 @@ public partial class DashboardViewModel : ObservableObject
             var best = _sessionBestPercent is { } b ? $" · best +{b:0.#}%" : "";
             SessionStatsLabel = $"{_sessionScans} scans · {_sessionMatches} matches{best}";
         });
-        _ = RefreshPeriodSummaryAsync();
+        // Cheap DB-only refresh each cycle; the network-priced portfolio KPIs update on purchases
+        // and navigation, not every 30-second scan.
+        _ = RefreshRealizedAsync();
     }
 
     private void OnScanError(object? sender, ScanErrorEventArgs e)
@@ -187,13 +221,17 @@ public partial class DashboardViewModel : ObservableObject
 
     private void OnPurchaseOccurred(object? sender, PurchaseEventArgs e)
     {
-        _ = RefreshPeriodSummaryAsync();
-        _ = RefreshPendingApprovalsAsync();
+        _ = RefreshAsync();
     }
 
-    partial void OnSelectedRangeChanged(ChartRange value) => _ = RefreshPeriodSummaryAsync();
+    partial void OnSelectedRangeChanged(ChartRange value) => _ = RefreshRealizedAsync();
 
-    private async Task RefreshPeriodSummaryAsync()
+    /// <summary>
+    /// The headline number and equity curve are REALIZED profit from actual recorded sales in the
+    /// selected range — not the expected profit at scan time the dashboard used to show (which was
+    /// pure hope). DB-only, so it's cheap enough to run on every scan cycle.
+    /// </summary>
+    private async Task RefreshRealizedAsync()
     {
         var since = SelectedRange switch
         {
@@ -205,24 +243,58 @@ public partial class DashboardViewModel : ObservableObject
             _ => DateTimeOffset.MinValue,
         };
 
-        var recent = await _purchaseRepository.GetRecentAsync(500);
-        var inRange = recent.Where(p => p.CreatedAtUtc >= since.UtcDateTime &&
-            (p.Status == PurchaseStatus.Filled || p.Status == PurchaseStatus.SimulatedFilled)).ToList();
+        var mode = _settingsService.SafetySettings.TradeMode;
+        var sold = await _purchaseRepository.GetSoldAsync(mode);
+        var inRange = sold
+            .Where(p => (p.SoldAtUtc ?? p.CreatedAtUtc) >= since.UtcDateTime)
+            .OrderBy(p => p.SoldAtUtc ?? p.CreatedAtUtc)
+            .ToList();
 
-        var totalProfit = inRange.Sum(p => p.ExpectedProfit);
-        var totalSpent = inRange.Sum(p => p.PurchasePrice);
-        var percent = totalSpent == 0 ? 0m : Math.Round(totalProfit / totalSpent * 100m, 1);
+        decimal realized = 0m, invested = 0m, todayRealized = 0m;
+        var todayStart = DateTime.UtcNow.Date;
+        foreach (var p in inRange)
+        {
+            var r = TradeMetrics.Realized(p.PurchasePrice, p.SalePrice ?? 0m, p.SaleFeeRate ?? 0m,
+                p.CompletedAtUtc ?? p.CreatedAtUtc, p.SoldAtUtc ?? p.CreatedAtUtc);
+            realized += r.RealizedProfit;
+            invested += p.PurchasePrice;
+            if ((p.SoldAtUtc ?? p.CreatedAtUtc) >= todayStart) todayRealized += r.RealizedProfit;
+        }
+        var percent = invested == 0m ? 0m : Math.Round(realized / invested * 100m, 1, MidpointRounding.AwayFromZero);
+        var buckets = BuildRealizedEquityCurve(inRange, since);
 
         _dispatcher.Invoke(() =>
         {
-            PeriodValue = totalProfit;
+            PeriodValue = realized;
             PeriodChangePercent = percent;
-            PeriodValueLabel = $"{totalProfit:0.00}{CurrencySymbol(Currency)}";
+            PeriodValueLabel = $"{realized:0.00}{CurrencySymbol(Currency)}";
             PeriodChangeLabel = $"{(percent >= 0 ? "+" : "")}{percent:0.0}%";
+            TodayProfit = todayRealized;
+            TodayProfitLabel = $"{(todayRealized >= 0 ? "+" : "")}{todayRealized:0.00}{CurrencySymbol(Currency)}";
 
             SparklinePoints.Clear();
-            var buckets = BuildSparklineBuckets(inRange, since);
             foreach (var b in buckets) SparklinePoints.Add((double)b);
+        });
+    }
+
+    /// <summary>Portfolio-wide KPIs that value current holdings against the market (hits the
+    /// sales-history source), so this runs on navigation/purchases, not every scan cycle.</summary>
+    private async Task RefreshPortfolioKpisAsync()
+    {
+        var mode = _settingsService.SafetySettings.TradeMode;
+        var view = await _portfolioService.BuildAsync(mode);
+        var todayStats = await _statisticsService.BuildAsync(StatsPeriod.Today);
+        var s = view.Summary;
+
+        _dispatcher.Invoke(() =>
+        {
+            Unrealized = s.UnrealizedProfit;
+            UnrealizedLabel = s.PricedHoldings > 0
+                ? $"{(s.UnrealizedProfit >= 0 ? "+" : "")}{s.UnrealizedProfit:0.00}{CurrencySymbol(Currency)}"
+                : "—";
+            WinRateLabel = s.Wins + s.Losses == 0 ? "—" : $"{s.WinRatePercent:0.#}%";
+            CapitalUsedLabel = $"{s.CapitalDeployed:0.00}{CurrencySymbol(Currency)}";
+            OpportunitiesTodayLabel = todayStats.OpportunitiesFound.ToString("N0");
         });
     }
 
@@ -236,22 +308,29 @@ public partial class DashboardViewModel : ObservableObject
         _ => $" {currency}",
     };
 
-    private static List<decimal> BuildSparklineBuckets(List<PurchaseEntity> purchases, DateTimeOffset since)
+    /// <summary>Cumulative realized profit over the range — a real equity curve, keyed on each
+    /// item's sale date and summing its realized (fee-adjusted) profit.</summary>
+    private static List<decimal> BuildRealizedEquityCurve(List<PurchaseEntity> soldInRange, DateTimeOffset since)
     {
         const int bucketCount = 12;
+        var effectiveSince = since == DateTimeOffset.MinValue && soldInRange.Count > 0
+            ? new DateTimeOffset((soldInRange[0].SoldAtUtc ?? soldInRange[0].CreatedAtUtc), TimeSpan.Zero)
+            : since;
         var now = DateTimeOffset.UtcNow;
-        var span = now - since;
-        if (span <= TimeSpan.Zero || purchases.Count == 0) return Enumerable.Repeat(0m, bucketCount).ToList();
+        var span = now - effectiveSince;
+        if (span <= TimeSpan.Zero || soldInRange.Count == 0) return Enumerable.Repeat(0m, bucketCount).ToList();
 
         var bucketSize = span / bucketCount;
         var buckets = new decimal[bucketCount];
         decimal running = 0;
 
-        foreach (var p in purchases.OrderBy(p => p.CreatedAtUtc))
+        foreach (var p in soldInRange)
         {
-            var offset = p.CreatedAtUtc - since;
-            var index = Math.Clamp((int)(offset / bucketSize), 0, bucketCount - 1);
-            running += p.ExpectedProfit;
+            var soldAt = new DateTimeOffset(p.SoldAtUtc ?? p.CreatedAtUtc, TimeSpan.Zero);
+            var index = Math.Clamp((int)((soldAt - effectiveSince) / bucketSize), 0, bucketCount - 1);
+            var r = TradeMetrics.Realized(p.PurchasePrice, p.SalePrice ?? 0m, p.SaleFeeRate ?? 0m,
+                p.CompletedAtUtc ?? p.CreatedAtUtc, p.SoldAtUtc ?? p.CreatedAtUtc);
+            running += r.RealizedProfit;
             buckets[index] = running;
         }
 

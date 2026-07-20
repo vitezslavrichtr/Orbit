@@ -32,16 +32,42 @@ public sealed class MarketplaceOption(Marketplace marketplace) : ObservableObjec
     public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
 }
 
+/// <summary>One watchlist entry as shown in the Watchlist card, next to Blacklist.</summary>
+public sealed class WatchlistRow(WatchlistEntity entity)
+{
+    public int Id => entity.Id;
+    public bool Enabled => entity.Enabled;
+    public string SkinName => string.IsNullOrWhiteSpace(entity.SkinName) ? "(any skin)" : entity.SkinName;
+
+    public string ThresholdsLabel
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (entity.MaxPrice is { } p) parts.Add($"≤ {p:0.00}");
+            if (entity.MaxFloat is { } f) parts.Add($"float ≤ {f.ToString("0.####", CultureInfo.InvariantCulture)}");
+            if (entity.MinProfitPercent is { } pr) parts.Add($"profit ≥ {pr:0.#}%");
+            return parts.Count == 0 ? "any listing" : string.Join("  ·  ", parts);
+        }
+    }
+
+    public string LastAlertedLabel => entity.LastAlertedAtUtc is { } t
+        ? $"last alert {t.ToLocalTime():MMM d, HH:mm}"
+        : "no alerts yet";
+}
+
 public partial class FiltersTabViewModel : ObservableObject
 {
     private readonly AppSettingsService _settingsService;
     private readonly BlacklistRepository _blacklist;
+    private readonly WatchlistRepository _watchlist;
     private readonly SkinCatalogService _skinCatalog;
     private bool _suppressSuggestions;
 
     public ObservableCollection<BlacklistEntryDisplay> BlacklistEntries { get; } = [];
     public ObservableCollection<string> PresetNames { get; } = [];
     public ObservableCollection<SkinCatalogEntry> BlacklistSuggestions { get; } = [];
+    public ObservableCollection<WatchlistRow> WatchlistEntries { get; } = [];
 
     [ObservableProperty] private string _newBlacklistEntry = "";
     [ObservableProperty] private string _newPresetName = "";
@@ -54,6 +80,14 @@ public partial class FiltersTabViewModel : ObservableObject
     [ObservableProperty] private string? _minLiquidity;
     [ObservableProperty] private string? _skinNameContains;
     [ObservableProperty] private string _saveStatus = "";
+
+    // Watchlist add form.
+    [ObservableProperty] private string _watchSkinNameInput = "";
+    [ObservableProperty] private string _watchMaxPriceInput = "";
+    [ObservableProperty] private string _watchMaxFloatInput = "";
+    [ObservableProperty] private string _watchMinProfitInput = "";
+    [ObservableProperty] private string _watchAddError = "";
+    [ObservableProperty] private bool _hasWatchlistEntries;
 
     public List<WearOption> Wears { get; } =
     [
@@ -68,15 +102,18 @@ public partial class FiltersTabViewModel : ObservableObject
     // (PriceEmpire) and not-yet-integrated shops don't belong in the filter.
     public List<MarketplaceOption> Marketplaces { get; } = [new(Marketplace.CSFloat)];
 
-    public FiltersTabViewModel(AppSettingsService settingsService, BlacklistRepository blacklist, SkinCatalogService skinCatalog)
+    public FiltersTabViewModel(AppSettingsService settingsService, BlacklistRepository blacklist,
+        WatchlistRepository watchlist, SkinCatalogService skinCatalog)
     {
         _settingsService = settingsService;
         _blacklist = blacklist;
+        _watchlist = watchlist;
         _skinCatalog = skinCatalog;
         _skinCatalog.EnsureLoading();
         LoadFromSettings();
         _ = RefreshBlacklistAsync();
         _ = RefreshPresetsAsync();
+        _ = RefreshWatchlistAsync();
 
         // Settings can change outside this tab (settings import) — reload the fields so the
         // form never shows stale values.
@@ -181,6 +218,90 @@ public partial class FiltersTabViewModel : ObservableObject
     {
         await _blacklist.RemoveAsync(id);
         await RefreshBlacklistAsync();
+    }
+
+    private async Task RefreshWatchlistAsync()
+    {
+        var all = await _watchlist.GetAllAsync();
+        System.Windows.Application.Current.Dispatcher.Invoke(() =>
+        {
+            WatchlistEntries.Clear();
+            foreach (var e in all) WatchlistEntries.Add(new WatchlistRow(e));
+            HasWatchlistEntries = WatchlistEntries.Count > 0;
+        });
+    }
+
+    [RelayCommand]
+    private async Task AddWatchAsync()
+    {
+        // Require at least a skin name or one threshold, so an empty form can't create a
+        // match-everything alert by accident.
+        if (string.IsNullOrWhiteSpace(WatchSkinNameInput)
+            && string.IsNullOrWhiteSpace(WatchMaxPriceInput)
+            && string.IsNullOrWhiteSpace(WatchMaxFloatInput)
+            && string.IsNullOrWhiteSpace(WatchMinProfitInput))
+        {
+            WatchAddError = "Enter a skin name or at least one threshold.";
+            return;
+        }
+
+        if (!TryParseOptionalDecimal(WatchMaxPriceInput, out var maxPrice)) { WatchAddError = "Max price must be a number."; return; }
+        if (!TryParseOptionalFloat(WatchMaxFloatInput, out var maxFloat)) { WatchAddError = "Max float must be a number."; return; }
+        if (!TryParseOptionalDecimal(WatchMinProfitInput, out var minProfit)) { WatchAddError = "Min profit % must be a number."; return; }
+
+        await _watchlist.AddAsync(new WatchlistEntity
+        {
+            SkinName = WatchSkinNameInput.Trim(),
+            MaxPrice = maxPrice,
+            MaxFloat = maxFloat,
+            MinProfitPercent = minProfit,
+            Enabled = true,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+
+        WatchSkinNameInput = WatchMaxPriceInput = WatchMaxFloatInput = WatchMinProfitInput = "";
+        WatchAddError = "";
+        await RefreshWatchlistAsync();
+    }
+
+    [RelayCommand]
+    private async Task ToggleWatchEnabledAsync(int id)
+    {
+        var row = WatchlistEntries.FirstOrDefault(e => e.Id == id);
+        if (row is null) return;
+        await _watchlist.SetEnabledAsync(id, !row.Enabled);
+        await RefreshWatchlistAsync();
+    }
+
+    [RelayCommand]
+    private async Task DeleteWatchAsync(int id)
+    {
+        await _watchlist.DeleteAsync(id);
+        await RefreshWatchlistAsync();
+    }
+
+    private static bool TryParseOptionalDecimal(string? input, out decimal? value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(input)) return true;
+        if (decimal.TryParse(input, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0)
+        {
+            value = v;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseOptionalFloat(string? input, out double? value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(input)) return true;
+        if (double.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v is >= 0 and <= 1)
+        {
+            value = v;
+            return true;
+        }
+        return false;
     }
 
     private void LoadFromSettings()

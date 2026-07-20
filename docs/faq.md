@@ -15,12 +15,13 @@ guardrail passes) executes a purchase. Everything Orbit does is recorded in the 
 
 ### Which marketplaces are supported?
 
-- **CSFloat** — full scanning and purchasing support.
-- **PriceEmpire** — reference pricing (requires a paid API key; Orbit falls back to CSFloat's
-  embedded reference pricing when it isn't configured).
-- **Waxpeer, Skinport, and CSMarketAPI** — credential verification and secondary price lookups.
-  Scanning and purchasing through these marketplaces is on the [roadmap](roadmap.md), not yet
-  available.
+- **CSFloat** — full scanning and purchasing support, plus its recent-sales history, which is the
+  primary source Orbit prices listings against (float-matched to each specific listing).
+- **PriceEmpire, Waxpeer, Skinport, and CSMarketAPI** — each feeds the current cross-market median
+  price used in every profit calculation, whenever its API key is configured. None of these is
+  required — pricing falls back to CSFloat's own embedded reference if none are reachable.
+  Scanning and purchasing through marketplaces other than CSFloat is on the
+  [roadmap](roadmap.md), not yet available.
 
 ### Do I need an account with Orbit itself?
 
@@ -29,14 +30,16 @@ API keys, which are encrypted and stored only on your machine.
 
 ### How do notifications work?
 
-Orbit can send desktop notifications, play sound alerts, and post to a Discord channel via a
-webhook you configure on the Profile page. See [Discord Notifications](discord-bot.md) for setup.
+Orbit can send desktop notifications, play sound alerts, and — configured independently on the
+Profile page — post to a Discord channel via a webhook and/or DM you directly through a bot you
+create. See [Discord Notifications](discord-bot.md) for setup.
 
 ### Does Orbit require a Discord bot?
 
-No. Discord notifications use an outgoing webhook — a URL you generate from your own Discord
-channel's settings. Orbit never needs to be invited to your server, and it never requests any
-Discord permissions or OAuth authorization.
+Only if you want direct-message alerts. The webhook channel doesn't need one — it's just a URL
+you generate from your own Discord channel's settings, and Orbit is never invited anywhere for
+it. Bot DMs are opt-in and require inviting a bot you create to a server you're also in (no
+permissions beyond opening a DM).
 
 ### Is my API key safe?
 
@@ -66,8 +69,15 @@ Check Settings → Activity Log — Orbit logs the specific reason a scan cycle 
 ### Where is my data stored?
 
 Locally, at `%LOCALAPPDATA%\Orbit\` — `orbit.db` (scan history, purchases, activity log,
-non-secret settings) and `secrets.dat` (encrypted API keys). Deleting this folder resets Orbit to
-a first-run state.
+non-secret settings), `secrets.dat` (encrypted API keys), and `crash.log` (written only if Orbit
+hits an unexpected error — attach it if you report a bug). Deleting this folder resets Orbit to a
+first-run state.
+
+### Why is Orbit still running after I closed the window?
+
+Closing the window minimizes Orbit to the system tray instead of quitting, so a running scan (and
+any Live/Auto-Buy purchases) isn't interrupted by an accidental click. Right-click the tray icon
+and choose **Exit** to actually stop it.
 
 ### How do I back up my configuration?
 

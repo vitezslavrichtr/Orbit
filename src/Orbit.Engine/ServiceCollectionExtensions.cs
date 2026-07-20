@@ -9,6 +9,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<AppSettingsService>();
         services.AddSingleton<PurchaseExecutor>();
         services.AddSingleton<ScanEngine>();
+        services.AddSingleton<PortfolioService>();
+        services.AddSingleton<StatisticsService>();
         return services;
     }
 }

@@ -17,14 +17,17 @@
     <Style x:Key="RailIconButtonStyle" TargetType="Button">
         <Setter Property="Width" Value="51" />
         <Setter Property="Height" Value="51" />
-        <Setter Property="Background" Value="Transparent" />
+        <!-- Background now drives the circle's rest-state fill (was hardcoded to
+             AppBackgroundBrush in the template) so callers can bind it to an
+             active/inactive brush per rail item without touching the shared template. -->
+        <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Ellipse x:Name="Bg" Fill="{StaticResource AppBackgroundBrush}" />
+                        <Ellipse x:Name="Bg" Fill="{TemplateBinding Background}" />
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -87,7 +90,7 @@
     </Style>
 
     <!-- Small pill button used for chart time-range selection (1D / 1W / 1M / 3M / 1Y / MAX) -->
-    <Style x:Key="RangeToggleButtonStyle" TargetType="ToggleButton">
+    <Style x:Key="RangeRadioButtonStyle" TargetType="RadioButton">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
         <Setter Property="BorderThickness" Value="0" />
@@ -95,13 +98,16 @@
         <Setter Property="Padding" Value="6" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
+                <ControlTemplate TargetType="RadioButton">
                     <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Bg" Property="Background" Value="#2A2B2D" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="#1F2022" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

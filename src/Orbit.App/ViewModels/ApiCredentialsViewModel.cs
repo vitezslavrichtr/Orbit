@@ -23,6 +23,14 @@ public partial class ApiCredentialsViewModel : ObservableObject
         SkinportClient skinport,
         CsMarketApiClient csMarketApi)
     {
+        // CSFloat first: it's the only marketplace Orbit scans/buys from, so it's the one thing a
+        // new user actually needs before anything works — the rest only improve pricing.
+        Rows.Add(new MarketplaceCredentialRowViewModel(
+            Marketplace.CSFloat, "CSFloat", "/Assets/MarketLogos/Badges/csfloat.png",
+            CredentialKeys.CSFloatApiKey, vault, activityLog,
+            (candidateKey, ct) => TestAccountAsync((IAccountTestable)csFloat, candidateKey, ct),
+            isRequired: true));
+
         Rows.Add(new MarketplaceCredentialRowViewModel(
             Marketplace.PriceEmpire, "PriceEmpire", "/Assets/MarketLogos/Badges/priceempire.png",
             CredentialKeys.PriceEmpireApiKey, vault, activityLog,
@@ -40,25 +48,20 @@ public partial class ApiCredentialsViewModel : ObservableObject
             }));
 
         Rows.Add(new MarketplaceCredentialRowViewModel(
-            Marketplace.CsMarketApi, "CSMarketAPI", "/Assets/MarketLogos/Badges/csmarketapi.png",
-            CredentialKeys.CsMarketApiKey, vault, activityLog,
-            (candidateKey, ct) => TestAccountAsync(csMarketApi, candidateKey, ct)));
-
-        Rows.Add(new MarketplaceCredentialRowViewModel(
             Marketplace.Waxpeer, "Waxpeer", "/Assets/MarketLogos/Badges/waxpeer.png",
             CredentialKeys.WaxpeerApiKey, vault, activityLog,
             (candidateKey, ct) => TestAccountAsync(waxpeer, candidateKey, ct)));
-
-        Rows.Add(new MarketplaceCredentialRowViewModel(
-            Marketplace.CSFloat, "CSFloat", "/Assets/MarketLogos/Badges/csfloat.png",
-            CredentialKeys.CSFloatApiKey, vault, activityLog,
-            (candidateKey, ct) => TestAccountAsync((IAccountTestable)csFloat, candidateKey, ct)));
 
         Rows.Add(new MarketplaceCredentialRowViewModel(
             Marketplace.Skinport, "SkinPort", "/Assets/MarketLogos/Badges/skinport.png",
             CredentialKeys.SkinportApiKey, vault, activityLog,
             (candidateKey, ct) => TestAccountAsync(skinport, candidateKey, ct),
             placeholderHint: "Client ID:Client Secret..."));
+
+        Rows.Add(new MarketplaceCredentialRowViewModel(
+            Marketplace.CsMarketApi, "CSMarketAPI", "/Assets/MarketLogos/Badges/csmarketapi.png",
+            CredentialKeys.CsMarketApiKey, vault, activityLog,
+            (candidateKey, ct) => TestAccountAsync(csMarketApi, candidateKey, ct)));
     }
 
     private static async Task<(bool Success, string Message)> TestAccountAsync(

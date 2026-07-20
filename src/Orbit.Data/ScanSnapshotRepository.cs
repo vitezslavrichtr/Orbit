@@ -36,6 +36,15 @@ public sealed class ScanSnapshotRepository(IDbContextFactory<OrbitDbContext> con
         return await query.OrderByDescending(s => s.ScanTimeUtc).Take(take).ToListAsync(ct);
     }
 
+    /// <summary>Snapshots on or after <paramref name="sinceUtc"/> (null = all time), for statistics.</summary>
+    public async Task<List<ScanSnapshotEntity>> GetSinceAsync(DateTime? sinceUtc, CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var query = db.ScanSnapshots.AsQueryable();
+        if (sinceUtc is { } since) query = query.Where(s => s.ScanTimeUtc >= since);
+        return await query.ToListAsync(ct);
+    }
+
     /// <summary>Deletes snapshots older than the retention window to keep the local DB small.</summary>
     public async Task PruneOlderThanAsync(TimeSpan retention, CancellationToken ct = default)
     {

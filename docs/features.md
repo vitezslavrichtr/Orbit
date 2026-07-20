@@ -11,10 +11,14 @@ Every listing is checked against your active filters — price range, minimum pr
 marketplace, and blacklist — and only genuine matches reach the feed or trigger a notification.
 
 ### Price Analysis
-Listings are priced against independent reference data rather than trusted at face value. Orbit
-cross-checks the listing price against PriceEmpire (when configured) and the reference pricing
-CSFloat embeds directly in each listing, so pricing continues to work even without a paid
-PriceEmpire subscription.
+Listings are priced against independent reference data rather than trusted at face value. The
+primary signal is CSFloat's own recent-sales history, float-matched to the specific listing
+(an exact float match is preferred; the tolerance widens only as far as needed to find comparable
+sales) over a rolling 30-day window — so the estimate reflects what similar items actually sold
+for recently, not just a broad average. That's blended with the current median price across every
+connected marketplace (PriceEmpire, Waxpeer, Skinport, CSMarketAPI — whichever have keys
+configured), and falls back to CSFloat's own embedded reference price if nothing else is
+reachable, so pricing keeps working without any paid subscriptions at all.
 
 ### Profit Estimation
 Profit is calculated after marketplace and payout fees, not on the raw price spread — the number
@@ -82,9 +86,9 @@ import it on another machine. API keys are never included in an export — they 
 encrypted local vault.
 
 ### Multi-Source Price Verification
-In addition to CSFloat's embedded reference pricing and PriceEmpire, Orbit includes API
-integrations for Waxpeer, Skinport, and CSMarketAPI for credential verification and secondary
-price lookups.
+Waxpeer, Skinport, and CSMarketAPI (alongside PriceEmpire) each feed directly into the current
+cross-market median used for every profit calculation — not just credential verification —
+whenever their API keys are configured.
 
 ## Planned / In Development
 

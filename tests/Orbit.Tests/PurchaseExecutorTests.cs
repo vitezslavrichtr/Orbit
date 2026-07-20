@@ -209,4 +209,105 @@ public sealed class PurchaseExecutorTests : IDisposable
         await _executor.ConfirmPendingAsync(entity.Id);
         Assert.Equal(1, _client.BuyNowCalls);
     }
+
+    [Fact]
+    public async Task TryTransition_OnlyTheFirstCallSucceeds()
+    {
+        var entity = await SeedPendingLivePurchaseAsync();
+
+        var first = await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+        var second = await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+
+        Assert.True(first);
+        Assert.False(second); // the compare-and-swap only fires once — the double-spend guard
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.Executing, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_RowLeftExecutingByCrash_IsNotReapprovedIntoASecondBuy()
+    {
+        // Simulate a purchase the process claimed but crashed before recording the outcome.
+        var entity = await SeedPendingLivePurchaseAsync();
+        await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+        await SetSafetyAsync(maxPurchasePrice: 50m, maxDailySpend: 100m);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(0, _client.BuyNowCalls); // an in-flight/crashed row must never be re-bought
+        Assert.Contains(await _purchases.GetExecutingAsync(), p => p.Id == entity.Id);
+    }
+
+    [Fact]
+    public async Task ExecutingPurchases_CountAsInFlight_ForDedupAndDailyCount()
+    {
+        var entity = await SeedPendingLivePurchaseAsync(assetId: "a-exec");
+        await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+
+        // An Executing asset must still count as "already taken" so a scan doesn't buy it again.
+        Assert.Contains("a-exec", await _purchases.GetPurchasedOrPendingAssetIdsAsync());
+        Assert.Equal(1, await _purchases.GetPurchaseCountTodayAsync(TradeMode.Live));
+    }
+
+    private async Task<PurchaseEntity> SeedFilledAsync(decimal price, string assetId, TradeMode mode = TradeMode.Live)
+    {
+        var entity = new PurchaseEntity
+        {
+            AssetId = assetId,
+            ListingId = $"listing-{assetId}",
+            Marketplace = Marketplace.CSFloat,
+            SkinName = "AK-47 | Redline",
+            PurchasePrice = price,
+            TradeMode = mode,
+            Status = PurchaseStatus.Filled,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-3),
+            CompletedAtUtc = DateTime.UtcNow.AddDays(-3),
+        };
+        await _purchases.AddAsync(entity);
+        return entity;
+    }
+
+    [Fact]
+    public async Task MarkSold_OnFilledHolding_RecordsSaleAndMovesOutOfHoldings()
+    {
+        var h = await SeedFilledAsync(100m, "sell-1");
+        Assert.Contains(await _purchases.GetHoldingsAsync(TradeMode.Live), p => p.Id == h.Id);
+
+        var ok = await _purchases.MarkSoldAsync(h.Id, salePrice: 150m, saleFeeRate: 0.10m, soldAtUtc: DateTime.UtcNow);
+
+        Assert.True(ok);
+        Assert.DoesNotContain(await _purchases.GetHoldingsAsync(TradeMode.Live), p => p.Id == h.Id);
+        var sold = Assert.Single(await _purchases.GetSoldAsync(TradeMode.Live));
+        Assert.Equal(150m, sold.SalePrice);
+        Assert.Equal(0.10m, sold.SaleFeeRate);
+        Assert.Equal(PurchaseStatus.Sold, sold.Status);
+        Assert.NotNull(sold.SoldAtUtc);
+    }
+
+    [Fact]
+    public async Task MarkSold_OnAlreadySoldOrPending_IsRejected()
+    {
+        var h = await SeedFilledAsync(100m, "sell-2");
+        Assert.True(await _purchases.MarkSoldAsync(h.Id, 150m, 0m, DateTime.UtcNow));
+        // A second sale of the same item must be refused.
+        Assert.False(await _purchases.MarkSoldAsync(h.Id, 200m, 0m, DateTime.UtcNow));
+
+        var pending = await SeedPendingLivePurchaseAsync(assetId: "sell-3");
+        Assert.False(await _purchases.MarkSoldAsync(pending.Id, 150m, 0m, DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task Holdings_And_Sold_RespectTradeModeFilter()
+    {
+        await SeedFilledAsync(100m, "live-h", TradeMode.Live);
+        await SeedFilledAsync(50m, "sim-h", TradeMode.Simulation);
+
+        Assert.Single(await _purchases.GetHoldingsAsync(TradeMode.Live));
+        Assert.Single(await _purchases.GetHoldingsAsync(TradeMode.Simulation));
+        Assert.Equal(2, (await _purchases.GetHoldingsAsync()).Count);
+    }
 }

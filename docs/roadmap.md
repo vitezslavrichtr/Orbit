@@ -6,34 +6,36 @@ feedback — see [Contributing](../CONTRIBUTING.md) if you'd like to help with s
 ## Version 1.x — Shipped
 
 - [x] Real-time scanning with configurable interval and purchase limits
-- [x] Independent price verification (PriceEmpire + CSFloat embedded reference fallback)
+- [x] Price verification: CSFloat recent-sales (float-matched, primary) blended with the current
+  cross-market median (PriceEmpire, Waxpeer, Skinport, CSMarketAPI), falling back to CSFloat's
+  embedded reference
 - [x] Fee-aware profit estimation
 - [x] Configurable risk controls and emergency stop
 - [x] Simulation and Live trading modes with Confirmation / Auto-Buy
 - [x] Blacklist filtering with skin-name autocomplete
 - [x] Scan filter presets
 - [x] Session statistics and activity logging
-- [x] Desktop notifications and sound alerts
-- [x] Discord webhook notifications
+- [x] Desktop notifications, sound alerts, and Discord notifications (webhook + bot DM)
 - [x] Settings export / import
+- [x] **Watchlists** — favorite skins with price/float/profit-% alert thresholds
+- [x] **Realized P&L tracking** — a Portfolio page with recorded sales, realized/unrealized P&L,
+  ROI, win rate, and average hold time
+- [x] **Statistics page** — today/week/month/lifetime scan and trading breakdowns
 
 ## Version 2.x — Planned
 
 - [ ] **Historical price tracking** — trend charts beyond the current session, so you can see how
   an item's pricing moved over time
-- [ ] **Watchlists** — track specific items outside your active filter set
 - [ ] **Expanded marketplace support** — scanning and purchasing through Waxpeer, Skinport, and
   CSMarketAPI, beyond their current use for pricing and credential verification
 - [ ] **Advanced automation rules** — conditional logic beyond the current threshold-based safety
   gate (e.g. per-item or per-category rules)
-- [ ] **Realized P&L tracking** — profit/loss on completed round-trips (buy → resell), not just
-  estimated profit at time of purchase
+- [ ] **Interactive Discord bot** — approve/reject a pending purchase and get daily summaries or
+  scanner status directly from Discord, not just outbound alerts
 
 ## Under consideration
 
 - An onboarding wizard for first-run setup
-- An interactive Discord bot (slash commands, daily summaries, scanner status on demand) as an
-  extension of the current webhook-based notifications
 - Cross-machine sync for settings and watchlists
 
 ## Feedback

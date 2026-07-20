@@ -28,7 +28,7 @@ to the marketplace and Discord endpoints you configure.
 If you discover a security vulnerability in Orbit, please **do not open a public GitHub issue**.
 
 Report it privately via [GitHub Security Advisories](../../security/advisories/new) (preferred),
-or by emailing **security@orbit.example**.
+or by emailing **divinityxstudio@gmail.com**.
 
 Include:
 
@@ -38,8 +38,6 @@ Include:
 
 We aim to acknowledge reports within a few business days and will credit reporters (unless you
 prefer to remain anonymous) once a fix ships.
-
-> Replace the contact address above with your project's actual security contact before publishing.
 
 ## Security best practices for users
 
