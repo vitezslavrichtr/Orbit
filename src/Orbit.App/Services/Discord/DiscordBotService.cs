@@ -87,19 +87,38 @@ public sealed class DiscordBotService : IAsyncDisposable
     /// fresh install has nothing to log in with.</summary>
     public async Task StartAsync(CancellationToken ct = default)
     {
-        if (_lifetimeCts is not null) return; // already started
+        // Every branch below now writes to the Activity Log, not just ILogger (which only reaches
+        // a Debug listener — invisible in the published build with no attached debugger). Without
+        // this, a startup failure here was completely silent: the status pill just stayed on
+        // "Disconnected" forever with no trace anywhere of why.
+        if (_lifetimeCts is not null)
+        {
+            await _activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Discord bot StartAsync called again while already started — ignored.", ct);
+            return;
+        }
 
         var token = _vault.GetSecret(CredentialKeys.DiscordBotToken);
         if (string.IsNullOrWhiteSpace(token))
         {
-            _logger.LogInformation("Discord bot not started: no bot token configured.");
+            await _activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Discord bot not started: no bot token configured.", ct);
             return;
         }
 
-        if (!_modulesRegistered)
+        await _activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Discord bot starting: logging in to the gateway...", ct);
+
+        try
         {
-            await _interactions.AddModuleAsync<DiscordCommandModule>(_serviceProvider);
-            _modulesRegistered = true;
+            if (!_modulesRegistered)
+            {
+                await _interactions.AddModuleAsync<DiscordCommandModule>(_serviceProvider);
+                _modulesRegistered = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to register Discord command modules");
+            await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed, $"Discord bot could not register its command modules: {ex.Message}", ct);
+            return;
         }
 
         _lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -119,6 +138,9 @@ public sealed class DiscordBotService : IAsyncDisposable
             _lifetimeCts = null;
             return;
         }
+
+        await _activityLog.LogAsync(ActivityEventType.DiscordInteraction,
+            "Discord bot gateway login succeeded — waiting for the Ready event (slash commands register once that fires).", ct);
 
         var lifetimeToken = _lifetimeCts.Token;
         _connectedAtUtc = DateTimeOffset.UtcNow;
