@@ -82,6 +82,9 @@ public sealed class ScanEngine(
         }
         IsRunning = false;
         _snapshottedListings.Clear();
+        // RunLoopAsync logs "Scanning started." on entry but nothing logged the other half of that
+        // pair — a manual Stop (or the app exiting mid-scan) left no trace at all in the Activity Log.
+        await activityLog.LogAsync(ActivityEventType.ScanStopped, "Scanning stopped.");
     }
 
     private async Task RunLoopAsync(CancellationToken ct)

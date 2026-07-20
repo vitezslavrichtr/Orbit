@@ -67,5 +67,6 @@ public enum ActivityEventType
     PurchaseApprovalBlocked,
     WatchlistAlert,
     NotificationDeliveryFailed,
-    DiscordInteraction
+    DiscordInteraction,
+    ScanStopped
 }
