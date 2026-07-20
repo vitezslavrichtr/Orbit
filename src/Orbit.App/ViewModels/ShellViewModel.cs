@@ -36,7 +36,8 @@ public partial class ShellViewModel : ObservableObject
     // always reflect the latest sales/scans without needing a manual refresh.
     partial void OnCurrentPageChanged(ShellPage value)
     {
-        if (value == ShellPage.Portfolio) _ = Portfolio.InitializeAsync();
+        if (value == ShellPage.Dashboard) _ = Dashboard.RefreshAsync();
+        else if (value == ShellPage.Portfolio) _ = Portfolio.InitializeAsync();
         else if (value == ShellPage.Statistics) _ = Statistics.InitializeAsync();
     }
 

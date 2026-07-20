@@ -185,9 +185,30 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <controls:SparklineChart Grid.Row="0" Points="{Binding SparklinePoints}" LineBrush="{StaticResource SuccessGreenBrush}" Margin="0,14,0,10" />
-                        <TextBlock Grid.Row="1" Text="{Binding SessionStatsLabel}" FontSize="12.94"
-                                   FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}"
-                                   HorizontalAlignment="Center" Margin="0,0,0,10" />
+                        <StackPanel Grid.Row="1" Margin="0,0,0,10">
+                            <!-- Real KPIs (were placeholder / expected-profit before) -->
+                            <UniformGrid Columns="2" Rows="2">
+                                <TextBlock HorizontalAlignment="Left" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                    <Run Text="Today " /><Run Text="{Binding TodayProfitLabel, Mode=OneWay}" Foreground="{Binding TodayProfit, Converter={StaticResource SignToBrushConverter}}" />
+                                </TextBlock>
+                                <TextBlock HorizontalAlignment="Right" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                    <Run Text="Unreal. " /><Run Text="{Binding UnrealizedLabel, Mode=OneWay}" Foreground="{Binding Unrealized, Converter={StaticResource SignToBrushConverter}}" />
+                                </TextBlock>
+                                <TextBlock HorizontalAlignment="Left" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                    <Run Text="Win " /><Run Text="{Binding WinRateLabel, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
+                                </TextBlock>
+                                <TextBlock HorizontalAlignment="Right" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                    <Run Text="Capital " /><Run Text="{Binding CapitalUsedLabel, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
+                                </TextBlock>
+                            </UniformGrid>
+                            <TextBlock Text="{Binding SessionStatsLabel}" FontSize="11.5" Margin="0,6,0,0"
+                                       FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}"
+                                       HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                     </Grid>
 
                     <UniformGrid Grid.Row="3" Rows="1" Columns="6">
