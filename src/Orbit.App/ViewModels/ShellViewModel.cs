@@ -30,6 +30,8 @@ public partial class ShellViewModel : ObservableObject
         Settings = settings;
         Api = api;
         Profile = profile;
+
+        Dashboard.ApiKeySetupRequested += (_, _) => NavigateApi();
     }
 
     // Portfolio and Statistics recompute from the database each time they're opened, so they

@@ -122,27 +122,32 @@
                                 <StackPanel>
                                     <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
                                             HorizontalAlignment="Center" ToolTip="Portfolio (holdings, realized &amp; unrealized P&amp;L)"
-                                            Command="{Binding NavigatePortfolioCommand}">
+                                            Command="{Binding NavigatePortfolioCommand}"
+                                            Background="{Binding CurrentPage, Converter={StaticResource ActivePageToBrushConverter}, ConverterParameter=Portfolio}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/portfolio.svg" Width="24" Height="24" />
                                     </Button>
                                     <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
                                             HorizontalAlignment="Center" ToolTip="Statistics (scans, opportunities, success rate)"
-                                            Command="{Binding NavigateStatisticsCommand}">
+                                            Command="{Binding NavigateStatisticsCommand}"
+                                            Background="{Binding CurrentPage, Converter={StaticResource ActivePageToBrushConverter}, ConverterParameter=Statistics}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/stats.svg" Width="24" Height="24" />
                                     </Button>
                                     <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
                                             HorizontalAlignment="Center" ToolTip="Settings (Filter, Blacklist, Price, %)"
-                                            Command="{Binding NavigateSettingsCommand}">
+                                            Command="{Binding NavigateSettingsCommand}"
+                                            Background="{Binding CurrentPage, Converter={StaticResource ActivePageToBrushConverter}, ConverterParameter=Settings}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/settings.svg" Width="25" Height="25" />
                                     </Button>
                                     <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
                                             HorizontalAlignment="Center" ToolTip="API Settings (Market API credentials)"
-                                            Command="{Binding NavigateApiCommand}">
+                                            Command="{Binding NavigateApiCommand}"
+                                            Background="{Binding CurrentPage, Converter={StaticResource ActivePageToBrushConverter}, ConverterParameter=Api}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/api.svg" Width="22" Height="24" />
                                     </Button>
                                     <Button Style="{StaticResource RailIconButtonStyle}"
                                             HorizontalAlignment="Center" ToolTip="Info (Credits, Changelog)"
-                                            Command="{Binding NavigateInfoCommand}">
+                                            Command="{Binding NavigateInfoCommand}"
+                                            Background="{Binding CurrentPage, Converter={StaticResource ActivePageToBrushConverter}, ConverterParameter=Info}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/info.svg" Width="22" Height="22" />
                                     </Button>
                                 </StackPanel>

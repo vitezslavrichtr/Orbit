@@ -14,7 +14,6 @@
             <conv:EmptyToCollapsedConverter x:Key="EmptyToCollapsedConverter" />
             <conv:BoolToStartStopConverter x:Key="BoolToStartStopConverter" />
             <conv:EnabledPausedConverter x:Key="EnabledPausedConverter" />
-            <conv:RangeEqualityConverter x:Key="RangeEqualityConverter" />
             <conv:CountToEmptyStateVisibilityConverter x:Key="CountToEmptyStateVisibilityConverter" />
             <conv:EnumEqualityConverter x:Key="EnumEqualityConverter" />
             <conv:EnumToVisibilityConverter x:Key="EnumToVisibilityConverter" />
@@ -23,6 +22,8 @@
             <conv:ResourceKeyToBrushConverter x:Key="ResourceKeyToBrushConverter" />
             <conv:ConnectedStatusBrushConverter x:Key="ConnectedStatusBrushConverter" />
             <conv:SignToBrushConverter x:Key="SignToBrushConverter" />
+            <conv:ActivePageToBrushConverter x:Key="ActivePageToBrushConverter" />
+            <conv:ErrorToBrushConverter x:Key="ErrorToBrushConverter" />
 
             <Style TargetType="Window">
                 <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />

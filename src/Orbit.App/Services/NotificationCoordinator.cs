@@ -30,6 +30,7 @@ public sealed class NotificationCoordinator : IDisposable
     private static readonly TimeSpan ApiErrorCooldown = TimeSpan.FromSeconds(60);
     private DateTime _lastOpportunityAlertUtc = DateTime.MinValue;
     private DateTime _lastApiErrorAlertUtc = DateTime.MinValue;
+    private bool _firstHideNoticeShown;
 
     /// <summary>Raised when the user left-clicks the tray icon or picks "Open Orbit" — the
     /// window should be restored and brought to the front.</summary>
@@ -69,6 +70,18 @@ public sealed class NotificationCoordinator : IDisposable
         engine.WatchlistAlertRaised += OnWatchlistAlert;
     }
 
+    /// <summary>
+    /// Closing the window only hides it — Orbit (and any Live/AutoBuy scanning) keeps running in
+    /// the tray, but nothing ever told a first-time user that. Call once, right before the first
+    /// Hide(); a no-op every time after.
+    /// </summary>
+    public void ShowFirstHideNoticeOnce()
+    {
+        if (_firstHideNoticeShown) return;
+        _firstHideNoticeShown = true;
+        ShowToast("Orbit is still running", "Scanning continues in the background — right-click the tray icon to exit.", playSound: false);
+    }
+
     private void OnWatchlistAlert(object? sender, WatchlistAlertEventArgs e)
     {
         ShowToast("Watchlist hit",
@@ -95,17 +108,18 @@ public sealed class NotificationCoordinator : IDisposable
     {
         if (!e.MatchedFilter) return;
 
+        // Discord used to fire unconditionally below even though the setting is named "Notify on
+        // every match" — the noisiest channel was the one that couldn't be turned off. Checked
+        // before the cooldown too, so a disabled setting doesn't consume the cooldown for nothing.
+        if (!_settings.ScanSettings.NotifyOnMatch) return;
+
         var now = DateTime.UtcNow;
         if (now - _lastOpportunityAlertUtc < OpportunityCooldown) return;
         _lastOpportunityAlertUtc = now;
 
-        if (_settings.ScanSettings.NotifyOnMatch)
-        {
-            ShowToast("Opportunity found",
-                $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
-                playSound: false);
-        }
-
+        ShowToast("Opportunity found",
+            $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
+            playSound: false);
         _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit);
     }
 

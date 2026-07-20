@@ -90,7 +90,4 @@ there is nothing further to terminate on our end.
 
 ## 10. Contact
 
-Questions about these Terms: **legal@orbit.example**.
-
-> Replace the contact address above with your project's actual contact before publishing these
-> Terms, including submitting them to the Discord Developer Portal.
+Questions about these Terms: **divinityxstudio@gmail.com**.

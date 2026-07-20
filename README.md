@@ -53,15 +53,9 @@ See [`docs/features.md`](docs/features.md) for the complete feature reference.
 
 ## Installation
 
-Orbit ships as a single, self-contained `.exe` — no installer, no separate .NET runtime, no
-external dependencies.
-
-1. Download the latest `Orbit.exe` from the [Releases](../../releases) page.
-2. Run it. Windows SmartScreen may warn about an unrecognized publisher on first launch — this is
-   expected for an unsigned independent release; choose **More info → Run anyway**.
-3. Orbit creates its data directory automatically at `%LOCALAPPDATA%\Orbit\` on first run.
-
-### Building from source
+Orbit doesn't have a tagged release yet — build it from source. It's still a single,
+self-contained `.exe` once published: no installer, no separate .NET runtime to install, no
+external dependencies at runtime.
 
 Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
@@ -74,9 +68,13 @@ dotnet run --project src/Orbit.App/Orbit.App.csproj
 # Run the test suite
 dotnet test
 
-# Publish a standalone executable
-dotnet publish src/Orbit.App/Orbit.App.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
+# Publish a standalone executable (src/Orbit.App/bin/Release/net8.0-windows/win-x64/publish/Orbit.exe)
+dotnet publish src/Orbit.App/Orbit.App.csproj -c Release -r win-x64
 ```
+
+Orbit creates its data directory automatically at `%LOCALAPPDATA%\Orbit\` on first run. Windows
+SmartScreen may warn about an unrecognized publisher the first time you run a freshly built,
+unsigned exe — choose **More info → Run anyway**.
 
 ## Getting Started
 
@@ -90,8 +88,21 @@ dotnet publish src/Orbit.App/Orbit.App.csproj -c Release -r win-x64 --self-conta
    mode.
 4. **Start the scanner.** Press **Start** on the dashboard. Matches appear in the live feed as
    they're found.
-5. **(Optional) Connect Discord.** Open the **Profile** page to enable webhook notifications — see
-   [Discord Notifications](docs/discord-bot.md) for setup instructions.
+5. **(Optional) Connect Discord.** Open the **Profile** page to enable webhook and/or bot-DM
+   notifications — see [Discord Notifications](docs/discord-bot.md) for setup instructions.
+
+Closing the window (the ✕ button) doesn't quit Orbit — it minimizes to the system tray so
+scanning keeps running in the background. Right-click the tray icon and choose **Exit** to
+actually stop it.
+
+## Pages
+
+Beyond the scanning dashboard, the left-hand rail has:
+
+| Page | Shows |
+|---|---|
+| **Portfolio** | Current inventory (with live valuation), realized & unrealized P&L, win rate, ROI, average hold time, capital deployed — and where you record an item as sold |
+| **Statistics** | Today / week / month / lifetime totals: scans, opportunities, purchases, success rate, best trade, marketplace and skin breakdowns |
 
 ## Configuration
 
@@ -100,19 +111,22 @@ All configuration lives in the in-app **Settings** view:
 | Tab | Controls |
 |---|---|
 | **Scan** | Scan interval, purchase limits per scan/day, display currency, desktop notification preferences, settings export/import |
-| **Filters** | Price range, minimum profit %, wear, marketplace selection, blacklist, saved presets |
+| **Filters** | Price range, minimum profit %, wear, marketplace selection, blacklist, watchlist (favorite skins with price/float/profit alerts), saved presets |
 | **Safety** | Simulation vs. Live, Confirmation vs. Auto-Buy, minimum profit %, max purchase price, max daily spend, liquidity thresholds, emergency stop |
 | **API** | Per-marketplace credentials, connection testing, key management |
-| **Profile** | Discord webhook notifications |
+| **Profile** | Discord webhook and direct-message notification settings |
 
-Settings (excluding API keys, which never leave the encrypted local vault) can be exported to and
-imported from a JSON file for backup or transfer between machines.
+Settings (excluding API keys and the Discord webhook/bot token, which never leave the encrypted
+local vault) can be exported to and imported from a JSON file for backup or transfer between
+machines.
 
-## Discord Bot Setup
+## Discord Notifications
 
-Orbit delivers alerts to Discord through an outgoing webhook — no bot invitation or server
-permissions required. See [`docs/discord-bot.md`](docs/discord-bot.md) for the full setup guide,
-notification reference, and Discord Developer Portal listing details.
+Orbit can deliver alerts to Discord two ways, independently: an outgoing **webhook** to a channel
+(no bot invitation or server permissions required), and/or **direct messages** from a bot you
+create (requires inviting that bot to a server you're also in). See
+[`docs/discord-bot.md`](docs/discord-bot.md) for the full setup guide, notification reference, and
+Discord Developer Portal listing details.
 
 ## Security & Privacy
 
@@ -132,8 +146,8 @@ Common questions about supported marketplaces, notifications, and troubleshootin
 
 ## Roadmap
 
-Planned work, including historical price tracking, watchlists, and expanded marketplace support,
-is tracked in [`docs/roadmap.md`](docs/roadmap.md).
+Planned work, including historical price trend charts, expanded marketplace support, and an
+interactive Discord bot, is tracked in [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Contributing
 

@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     {
         if (_allowClose) return;
         e.Cancel = true;
+        _notifications.ShowFirstHideNoticeOnce();
         Hide();
     }
 

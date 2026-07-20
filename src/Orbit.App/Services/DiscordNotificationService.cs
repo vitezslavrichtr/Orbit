@@ -48,9 +48,12 @@ public sealed class DiscordNotificationService(
     private DateTime _lastDmSendUtc = DateTime.MinValue;
 
     // A DM channel id is stable for a given (bot, user) pair — cache it so a burst of alerts
-    // doesn't re-open the channel on every send.
+    // doesn't re-open the channel on every send. Keyed on the token too (not just the user id):
+    // resetting a leaked bot token used to leave the old bot's channel id cached, so every send
+    // kept using the new token against a channel that belonged to the old bot and failed forever.
     private string? _cachedDmChannelId;
     private string? _cachedDmUserId;
+    private string? _cachedDmToken;
 
     public const int ColorGreen = 0x1EEF24;
     public const int ColorOrange = 0xFF9D00;
@@ -61,11 +64,12 @@ public sealed class DiscordNotificationService(
 
     public Task NotifyOpportunityAsync(Listing listing, ProfitBreakdown profit)
     {
+        var symbol = CurrencySymbol(settingsProvider().DisplayCurrency);
         var fields = new List<EmbedField>
         {
             new("Item", listing.SkinName, false),
-            new("Listed Price", listing.ListedPrice.ToString("0.00"), true),
-            new("Estimated Value", profit.EstimatedSellPrice.ToString("0.00"), true),
+            new("Listed Price", $"{symbol}{listing.ListedPrice:0.00}", true),
+            new("Estimated Value", $"{symbol}{profit.EstimatedSellPrice:0.00}", true),
             new("Profit", FormatPercent(profit.ProfitPercent), true),
             new("Marketplace", listing.Marketplace.ToString(), true),
         };
@@ -76,11 +80,12 @@ public sealed class DiscordNotificationService(
 
     public Task NotifyWatchlistAsync(string watchLabel, Listing listing, ProfitBreakdown profit)
     {
+        var symbol = CurrencySymbol(settingsProvider().DisplayCurrency);
         var fields = new List<EmbedField>
         {
             new("Watch", watchLabel, false),
             new("Item", listing.SkinName, false),
-            new("Listed Price", listing.ListedPrice.ToString("0.00"), true),
+            new("Listed Price", $"{symbol}{listing.ListedPrice:0.00}", true),
             new("Profit", FormatPercent(profit.ProfitPercent), true),
         };
         if (listing.Float is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####"), true));
@@ -129,37 +134,67 @@ public sealed class DiscordNotificationService(
             [new EmbedField("Status", "Orbit can message you directly.", false)], null));
     }
 
-    private List<EmbedField> PurchaseFields(PurchaseEntity p) =>
-    [
-        new("Item", p.SkinName, false),
-        new("Listed Price", p.PurchasePrice.ToString("0.00"), true),
-        new("Estimated Value", p.EstimatedSellPrice.ToString("0.00"), true),
-        new("Profit", FormatPercent(p.ExpectedProfitPercent), true),
-        new("Marketplace", p.Marketplace.ToString(), true),
-    ];
+    private List<EmbedField> PurchaseFields(PurchaseEntity p)
+    {
+        var symbol = CurrencySymbol(settingsProvider().DisplayCurrency);
+        var fields = new List<EmbedField>
+        {
+            new("Item", p.SkinName, false),
+            new("Listed Price", $"{symbol}{p.PurchasePrice:0.00}", true),
+            new("Estimated Value", $"{symbol}{p.EstimatedSellPrice:0.00}", true),
+            new("Profit", FormatPercent(p.ExpectedProfitPercent), true),
+            new("Marketplace", p.Marketplace.ToString(), true),
+        };
+        if (p.Float is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####"), true));
+        return fields;
+    }
+
+    /// <summary>Prefix symbol matching the display-currency convention used across the app's
+    /// other views (Dashboard/Portfolio/Statistics) — bare numbers were ambiguous currency-wise.</summary>
+    private static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
+    {
+        "USD" => "$",
+        "EUR" => "€",
+        "GBP" => "£",
+        _ => "",
+    };
 
     private async Task DispatchAsync(string title, int color, List<EmbedField> fields, string? description)
     {
-        var settings = settingsProvider();
-        var payload = BuildPayload(title, color, fields, description);
-
-        var sends = new List<Task<(string Channel, bool Ok, string Message)>>();
-        if (settings.DiscordNotificationsEnabled && IsValidWebhookUrl(settings.DiscordWebhookUrl))
-            sends.Add(Tagged("webhook", SendWebhookAsync(settings.DiscordWebhookUrl, payload)));
-
-        if (settings.DiscordDmEnabled && IsValidUserId(settings.DiscordUserId))
+        // Every path below already catches its own expected failure modes (HTTP errors, 429s,
+        // unreachable Discord); this outer guard exists only for the unexpected ones — e.g.
+        // vault.GetSecret hitting a locked/corrupt secrets.dat (IOException isn't one of the
+        // types SecretVault.ReadStore swallows). Every caller fires-and-forgets this method
+        // (`_ = _discord.NotifyXAsync(...)`), so anything escaping here becomes an unobserved
+        // task exception and the notification silently vanishes with no trace anywhere.
+        try
         {
-            var token = vault.GetSecret(CredentialKeys.DiscordBotToken);
-            if (!string.IsNullOrWhiteSpace(token))
-                sends.Add(Tagged("bot DM", SendDmAsync(token, settings.DiscordUserId, payload)));
+            var settings = settingsProvider();
+            var payload = BuildPayload(title, color, fields, description);
+
+            var sends = new List<Task<(string Channel, bool Ok, string Message)>>();
+            if (settings.DiscordNotificationsEnabled && IsValidWebhookUrl(settings.DiscordWebhookUrl))
+                sends.Add(Tagged("webhook", SendWebhookAsync(settings.DiscordWebhookUrl, payload)));
+
+            if (settings.DiscordDmEnabled && IsValidUserId(settings.DiscordUserId))
+            {
+                var token = vault.GetSecret(CredentialKeys.DiscordBotToken);
+                if (!string.IsNullOrWhiteSpace(token))
+                    sends.Add(Tagged("bot DM", SendDmAsync(token, settings.DiscordUserId, payload)));
+            }
+
+            if (sends.Count == 0) return;
+
+            var results = await Task.WhenAll(sends);
+            var failures = results.Where(r => !r.Ok).ToList();
+            if (failures.Count > 0)
+                await ReportFailureAsync($"{string.Join(" & ", failures.Select(f => f.Channel))}: {failures[0].Message}");
         }
-
-        if (sends.Count == 0) return;
-
-        var results = await Task.WhenAll(sends);
-        var failures = results.Where(r => !r.Ok).ToList();
-        if (failures.Count > 0)
-            await ReportFailureAsync($"{string.Join(" & ", failures.Select(f => f.Channel))}: {failures[0].Message}");
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Discord dispatch failed unexpectedly");
+            await ReportFailureAsync($"unexpected error ({ex.GetType().Name})");
+        }
     }
 
     private static async Task<(string Channel, bool Ok, string Message)> Tagged(string channel, Task<(bool Ok, string Message)> send)
@@ -198,7 +233,8 @@ public sealed class DiscordNotificationService(
     /// share at least one server with that user — Discord rejects DMs otherwise.</summary>
     private async Task<(string? ChannelId, string? Error)> OpenDmChannelAsync(string botToken, string userId)
     {
-        if (_cachedDmChannelId is not null && _cachedDmUserId == userId) return (_cachedDmChannelId, null);
+        if (_cachedDmChannelId is not null && _cachedDmUserId == userId && _cachedDmToken == botToken)
+            return (_cachedDmChannelId, null);
 
         try
         {
@@ -226,6 +262,7 @@ public sealed class DiscordNotificationService(
             var channelId = doc.RootElement.GetProperty("id").GetString();
             _cachedDmChannelId = channelId;
             _cachedDmUserId = userId;
+            _cachedDmToken = botToken;
             return (channelId, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)

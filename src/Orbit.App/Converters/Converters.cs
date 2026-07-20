@@ -51,6 +51,18 @@ public sealed class CountToEmptyStateVisibilityConverter : IValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>Maps a bool "is this status an error" flag to a semantic brush — a failed test used
+/// to render in the exact same success-green as a passing one, so a failure read as success to
+/// anyone skimming for a green light.</summary>
+public sealed class ErrorToBrushConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>
+        Application.Current.TryFindResource(value is true ? "DangerRedBrush" : "SuccessGreenBrush");
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 public sealed class ConnectedStatusBrushConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>
@@ -98,6 +110,20 @@ public sealed class InverseBoolToVisibilityConverter : IValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>Highlights the rail icon matching the shell's CurrentPage with a lighter fill, so the
+/// user can tell which page is open instead of inferring it purely from content.</summary>
+public sealed class ActivePageToBrushConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var isActive = value?.ToString() == parameter?.ToString();
+        return Application.Current.TryFindResource(isActive ? "SurfaceAltBrush" : "AppBackgroundBrush");
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 public sealed class BoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>
@@ -125,14 +151,3 @@ public sealed class SignToBrushConverter : IValueConverter
         throw new NotSupportedException();
 }
 
-public sealed class RangeEqualityConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>
-        value is ChartRange range && parameter is string s &&
-        Enum.TryParse<ChartRange>(s, out var target) && range == target;
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        value is true && parameter is string s && Enum.TryParse<ChartRange>(s, out var target)
-            ? target
-            : Binding.DoNothing;
-}

@@ -133,8 +133,10 @@ public partial class App : Application
         _lastDialogAtUtc = now;
         if (sameAsLast) return;
 
+        var logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orbit", "crash.log");
         MessageBox.Show(
-            $"Something went wrong, but Orbit will keep running.\n\n{e.Exception.Message}",
+            $"Something went wrong, but Orbit will keep running.\n\n{e.Exception.Message}\n\n" +
+            $"Full details were written to {logPath} — attach it if you report this.",
             "Orbit — unexpected error", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 

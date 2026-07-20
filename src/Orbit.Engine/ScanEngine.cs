@@ -122,6 +122,11 @@ public sealed class ScanEngine(
         }
     }
 
+    /// <summary>Runs exactly one scan cycle and returns once it's done — the loop-free entry
+    /// point ScanEngineTests drives directly (internal + InternalsVisibleTo, same pattern
+    /// CSFloatClient uses for its parsers) instead of starting/stopping the real interval loop.</summary>
+    internal Task TriggerScanOnceAsync(CancellationToken ct = default) => RunSingleScanAsync(ct);
+
     private async Task RunSingleScanAsync(CancellationToken ct)
     {
         _fallbackNoticeLoggedThisScan = false;

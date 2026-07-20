@@ -16,6 +16,18 @@ namespace Orbit.Marketplaces;
 public sealed class SkinportClient(HttpClient httpClient, Func<string?> credentialProvider, ILogger<SkinportClient> logger)
     : IPriceSource, IAccountTestable
 {
+    private sealed record CatalogEntry(decimal? Median, decimal? Min, int Quantity);
+
+    // Skinport publicly rate-limits v1/items to ~8 requests per 5 minutes. GetReferencePriceAsync
+    // used to fetch the ENTIRE catalog (thousands of items, multi-MB) on every single lookup — a
+    // scan with more than a handful of distinct skins would 429 itself almost immediately, and
+    // Skinport would silently drop out of the pricing median from then on. One fetch now serves
+    // every lookup for the cache's lifetime.
+    private static readonly TimeSpan CatalogCacheTtl = TimeSpan.FromMinutes(10);
+    private readonly SemaphoreSlim _catalogLock = new(1, 1);
+    private Dictionary<string, CatalogEntry>? _catalogCache;
+    private DateTimeOffset _catalogCacheExpiresAt = DateTimeOffset.MinValue;
+
     public Marketplace Marketplace => Marketplace.Skinport;
 
     public async Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
@@ -23,18 +35,64 @@ public sealed class SkinportClient(HttpClient httpClient, Func<string?> credenti
     {
         var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir: false);
 
+        // The items endpoint is Skinport's public catalog — no auth required, but we still
+        // require a saved key for consistency with the rest of the app's credential model.
+        if (string.IsNullOrWhiteSpace(credentialOverride ?? credentialProvider()))
+        {
+            return new MarketplaceResult<MarketReference>.LimitationResult(new MarketplaceLimitation
+            {
+                Marketplace = Marketplace.Skinport,
+                Capability = "GetReferencePrice",
+                Reason = "No Skinport API credentials configured. Add them on the API page (the plug icon in the left rail).",
+            });
+        }
+
+        var (catalog, error) = await GetCatalogAsync(ct);
+        if (catalog is null)
+        {
+            return new MarketplaceResult<MarketReference>.Error(error ?? "Failed to reach Skinport.");
+        }
+
+        if (!catalog.TryGetValue(marketHashName, out var entry) || (entry.Median is null && entry.Min is null))
+        {
+            return new MarketplaceResult<MarketReference>.LimitationResult(new MarketplaceLimitation
+            {
+                Marketplace = Marketplace.Skinport,
+                Capability = "GetReferencePrice",
+                Reason = "Skinport had no listing for this item.",
+            });
+        }
+
+        return new MarketplaceResult<MarketReference>.Success(new MarketReference
+        {
+            SkinName = skinName,
+            Wear = wear,
+            MedianPrice = entry.Median ?? entry.Min!.Value,
+            RecentSalePrice = entry.Min,
+            SampleSize = entry.Quantity,
+            Sources = ["Skinport"],
+            LastUpdated = DateTimeOffset.UtcNow,
+        });
+    }
+
+    /// <summary>
+    /// Returns the cached catalog if still fresh, otherwise fetches and re-caches it. Concurrent
+    /// callers during a miss share one in-flight fetch instead of each firing their own request.
+    /// </summary>
+    private async Task<(Dictionary<string, CatalogEntry>? Catalog, string? Error)> GetCatalogAsync(CancellationToken ct)
+    {
+        if (_catalogCache is { } cached && DateTimeOffset.UtcNow < _catalogCacheExpiresAt)
+        {
+            return (cached, null);
+        }
+
+        await _catalogLock.WaitAsync(ct);
         try
         {
-            // The items endpoint is Skinport's public catalog — no auth required, but we still
-            // require a saved key for consistency with the rest of the app's credential model.
-            if (string.IsNullOrWhiteSpace(credentialOverride ?? credentialProvider()))
+            // Re-check after acquiring the lock: another caller may have just refreshed it.
+            if (_catalogCache is { } refreshed && DateTimeOffset.UtcNow < _catalogCacheExpiresAt)
             {
-                return new MarketplaceResult<MarketReference>.LimitationResult(new MarketplaceLimitation
-                {
-                    Marketplace = Marketplace.Skinport,
-                    Capability = "GetReferencePrice",
-                    Reason = "No Skinport API credentials configured. Add them on the API page (the plug icon in the left rail).",
-                });
+                return (refreshed, null);
             }
 
             using var request = new HttpRequestMessage(HttpMethod.Get, "v1/items?app_id=730&currency=USD&tradable=0");
@@ -42,29 +100,25 @@ public sealed class SkinportClient(HttpClient httpClient, Func<string?> credenti
 
             if (!response.IsSuccessStatusCode)
             {
-                return new MarketplaceResult<MarketReference>.Error($"Skinport returned {(int)response.StatusCode} {response.ReasonPhrase}");
+                return (null, $"Skinport returned {(int)response.StatusCode} {response.ReasonPhrase}");
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
 
-            var reference = ParseItem(doc.RootElement, marketHashName, skinName, wear);
-            if (reference is null)
-            {
-                return new MarketplaceResult<MarketReference>.LimitationResult(new MarketplaceLimitation
-                {
-                    Marketplace = Marketplace.Skinport,
-                    Capability = "GetReferencePrice",
-                    Reason = "Skinport had no listing for this item.",
-                });
-            }
-
-            return new MarketplaceResult<MarketReference>.Success(reference);
+            var parsed = ParseCatalog(doc.RootElement);
+            _catalogCache = parsed;
+            _catalogCacheExpiresAt = DateTimeOffset.UtcNow + CatalogCacheTtl;
+            return (parsed, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
-            logger.LogWarning(ex, "Skinport price lookup failed for {SkinName} ({Wear})", skinName, wear);
-            return new MarketplaceResult<MarketReference>.Error("Failed to reach Skinport.", ex);
+            logger.LogWarning(ex, "Skinport catalog fetch failed");
+            return (null, "Failed to reach Skinport.");
+        }
+        finally
+        {
+            _catalogLock.Release();
         }
     }
 
@@ -107,17 +161,18 @@ public sealed class SkinportClient(HttpClient httpClient, Func<string?> credenti
         }
     }
 
-    private static MarketReference? ParseItem(JsonElement root, string marketHashName, string skinName, SkinWear wear)
+    /// <summary>Parses the whole catalog response once into a by-name lookup, keyed
+    /// case-insensitively since Skinport's own casing has been observed to vary.</summary>
+    private static Dictionary<string, CatalogEntry> ParseCatalog(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Array) return null;
+        var result = new Dictionary<string, CatalogEntry>(StringComparer.OrdinalIgnoreCase);
+        if (root.ValueKind != JsonValueKind.Array) return result;
 
         foreach (var item in root.EnumerateArray())
         {
-            if (!item.TryGetProperty("market_hash_name", out var nameEl) ||
-                !string.Equals(nameEl.GetString(), marketHashName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            if (!item.TryGetProperty("market_hash_name", out var nameEl)) continue;
+            var name = nameEl.GetString();
+            if (string.IsNullOrEmpty(name)) continue;
 
             decimal? median = item.TryGetProperty("median_price", out var medEl) && medEl.ValueKind == JsonValueKind.Number
                 ? medEl.GetDecimal()
@@ -129,20 +184,9 @@ public sealed class SkinportClient(HttpClient httpClient, Func<string?> credenti
                 ? qtyEl.GetInt32()
                 : 0;
 
-            if (median is null && min is null) return null;
-
-            return new MarketReference
-            {
-                SkinName = skinName,
-                Wear = wear,
-                MedianPrice = median ?? min!.Value,
-                RecentSalePrice = min,
-                SampleSize = quantity,
-                Sources = ["Skinport"],
-                LastUpdated = DateTimeOffset.UtcNow,
-            };
+            result[name] = new CatalogEntry(median, min, quantity);
         }
 
-        return null;
+        return result;
     }
 }

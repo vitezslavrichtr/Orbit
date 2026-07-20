@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Orbit.Core;
 using Orbit.Data;
 using Orbit.Engine;
+using Orbit.Security;
 
 namespace Orbit.App.ViewModels;
 
@@ -19,7 +20,12 @@ public partial class DashboardViewModel : ObservableObject
     private readonly PurchaseExecutor _purchaseExecutor;
     private readonly PortfolioService _portfolioService;
     private readonly StatisticsService _statisticsService;
+    private readonly SecretVault _vault;
     private readonly Dispatcher _dispatcher;
+
+    /// <summary>Raised when the user clicks the missing-key banner's "Add key" action — the
+    /// shell handles the actual navigation since this VM has no notion of other pages.</summary>
+    public event EventHandler? ApiKeySetupRequested;
 
     private const int MaxVisibleListings = 5;
 
@@ -54,6 +60,7 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private string _winRateLabel = "—";
     [ObservableProperty] private string _capitalUsedLabel = "—";
     [ObservableProperty] private string _opportunitiesTodayLabel = "0";
+    [ObservableProperty] private bool _showMissingKeyBanner;
 
     private int _sessionScans;
     private int _sessionMatches;
@@ -63,7 +70,7 @@ public partial class DashboardViewModel : ObservableObject
 
     public DashboardViewModel(ScanEngine scanEngine, AppSettingsService settingsService,
         PurchaseRepository purchaseRepository, PurchaseExecutor purchaseExecutor,
-        PortfolioService portfolioService, StatisticsService statisticsService)
+        PortfolioService portfolioService, StatisticsService statisticsService, SecretVault vault)
     {
         _scanEngine = scanEngine;
         _settingsService = settingsService;
@@ -71,6 +78,7 @@ public partial class DashboardViewModel : ObservableObject
         _purchaseExecutor = purchaseExecutor;
         _portfolioService = portfolioService;
         _statisticsService = statisticsService;
+        _vault = vault;
         _dispatcher = Dispatcher.CurrentDispatcher;
 
         _scanEngine.ListingEvaluated += OnListingEvaluated;
@@ -85,13 +93,18 @@ public partial class DashboardViewModel : ObservableObject
     public async Task InitializeAsync() => await RefreshAsync();
 
     /// <summary>Full refresh: realized equity curve (cheap, DB-only) + portfolio KPIs (values
-    /// holdings against the market, so more expensive) + pending approvals.</summary>
+    /// holdings against the market, so more expensive) + pending approvals + the missing-key
+    /// check (so the banner disappears the moment the user saves a key and comes back).</summary>
     public async Task RefreshAsync()
     {
+        ShowMissingKeyBanner = !_vault.HasSecret(CredentialKeys.CSFloatApiKey);
         await RefreshRealizedAsync();
         await RefreshPortfolioKpisAsync();
         await RefreshPendingApprovalsAsync();
     }
+
+    [RelayCommand]
+    private void GoToApiSetup() => ApiKeySetupRequested?.Invoke(this, EventArgs.Empty);
 
     private async Task RefreshPendingApprovalsAsync()
     {
