@@ -44,6 +44,7 @@ public partial class App : Application
         services.AddOrbitMarketplaces();
         services.AddOrbitEngine();
         services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<PortfolioViewModel>();
         services.AddSingleton<MainWindow>();
 
         services.AddSingleton<FiltersTabViewModel>();

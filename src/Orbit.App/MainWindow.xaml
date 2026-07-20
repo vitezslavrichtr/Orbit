@@ -121,6 +121,11 @@
                             <Border Grid.Row="0" Style="{StaticResource IconRailBorderStyle}" Padding="0,20">
                                 <StackPanel>
                                     <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
+                                            HorizontalAlignment="Center" ToolTip="Portfolio (holdings, realized &amp; unrealized P&amp;L)"
+                                            Command="{Binding NavigatePortfolioCommand}">
+                                        <svgc:SvgViewbox Source="/Assets/Icons/portfolio.svg" Width="24" Height="24" />
+                                    </Button>
+                                    <Button Style="{StaticResource RailIconButtonStyle}" Margin="0,0,0,20"
                                             HorizontalAlignment="Center" ToolTip="Settings (Filter, Blacklist, Price, %)"
                                             Command="{Binding NavigateSettingsCommand}">
                                         <svgc:SvgViewbox Source="/Assets/Icons/settings.svg" Width="25" Height="25" />
@@ -149,6 +154,8 @@
                         <Grid Grid.Column="2">
                             <views:DashboardPageView DataContext="{Binding Dashboard}"
                                                       Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Dashboard}" />
+                            <views:PortfolioView DataContext="{Binding Portfolio}"
+                                                 Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Portfolio}" />
                             <views:SettingsView DataContext="{Binding Settings}"
                                                  Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=Settings}" />
                             <views:ApiCredentialsView DataContext="{Binding Api}"
