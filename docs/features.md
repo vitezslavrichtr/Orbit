@@ -50,8 +50,10 @@ Every scan, price lookup, filter decision, and purchase attempt — including wh
 blocked — is recorded in the Activity Log for later review.
 
 ### Notification System
-Desktop notifications, sound alerts, and Discord webhook notifications for opportunities, pending
-approvals, completed purchases, failed purchases, and marketplace/API errors. See
+Desktop notifications, sound alerts, a Discord webhook, and a persistent Discord bot (DMs with
+Approve/Reject buttons on pending purchases, `/status` `/pause` `/resume` `/emergencystop` slash
+commands, daily summaries, and heartbeats) for opportunities, watchlist hits, pending approvals,
+completed purchases, failed purchases, and marketplace/API errors. See
 [Discord Notifications](discord-bot.md).
 
 ### Dashboard Analytics

@@ -68,6 +68,14 @@ public sealed class PurchaseEntity
     public decimal? SalePrice { get; set; }
     public decimal? SaleFeeRate { get; set; }
     public DateTime? SoldAtUtc { get; set; }
+
+    // Captured at purchase time, same reasoning as Wear/Float/StatTrak/Souvenir above — these
+    // exist purely so a Discord notification built later from just this row (no live Listing in
+    // hand) can still show a thumbnail/pattern/stickers/inspect link when the marketplace had them.
+    public string? IconUrl { get; set; }
+    public string? InspectUrl { get; set; }
+    public int? PaintSeed { get; set; }
+    public string? StickersCsv { get; set; }
 }
 
 /// <summary>One completed scan cycle — the structured record behind the Statistics page's

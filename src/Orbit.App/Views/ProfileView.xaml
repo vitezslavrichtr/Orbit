@@ -48,7 +48,21 @@
 
             <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock Text="Direct Message Alerts" Style="{StaticResource KickerStyle}" />
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Direct Message Alerts" Style="{StaticResource KickerStyle}" />
+                        <Border Grid.Column="1" CornerRadius="9" Padding="9,3" VerticalAlignment="Center"
+                                Background="{StaticResource SurfaceAltBrush}">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,6,0"
+                                         Fill="{Binding BotConnectionStatus, Converter={StaticResource ConnectionStatusToBrushConverter}}" />
+                                <TextBlock Text="{Binding BotConnectionStatus}" FontSize="{StaticResource FontSizeCaption}"
+                                           Foreground="{StaticResource TextMutedBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
 
                     <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
@@ -56,8 +70,8 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Enable Direct Message Alerts" />
-                            <TextBlock Text="Have a Discord bot message you directly instead of (or in addition to) a channel"
-                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                            <TextBlock Text="Connects a persistent Discord bot that DMs you directly, with Approve/Reject buttons on purchase requests and /status /pause /resume /emergencystop slash commands"
+                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
                                       IsChecked="{Binding DmEnabled}" />
@@ -100,6 +114,31 @@
                         <Hyperlink NavigateUri="https://github.com/vitezslavrichtr/Orbit/blob/main/docs/discord-bot.md"
                                    RequestNavigate="OnDiscordDocsHyperlinkClick">Full setup guide</Hyperlink>.
                     </TextBlock>
+
+                    <TextBlock Text="NOTIFY ME ABOUT" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6" />
+                    <UniformGrid Columns="2" Margin="0,0,0,10">
+                        <CheckBox Content="Approval needed" IsChecked="{Binding NotifyApprovalNeeded}" Margin="0,0,0,8" />
+                        <CheckBox Content="Purchase completed" IsChecked="{Binding NotifyPurchaseCompleted}" Margin="0,0,0,8" />
+                        <CheckBox Content="Purchase failed" IsChecked="{Binding NotifyPurchaseFailed}" Margin="0,0,0,8" />
+                        <CheckBox Content="Watchlist hits" IsChecked="{Binding NotifyWatchlist}" Margin="0,0,0,8" />
+                        <CheckBox Content="API errors" IsChecked="{Binding NotifyApiError}" />
+                    </UniformGrid>
+
+                    <TextBlock Text="AUTOMATED MESSAGES" Style="{StaticResource FieldLabelStyle}" Margin="0,4,0,6" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <CheckBox Content="Daily summary" IsChecked="{Binding DailySummaryEnabled}" VerticalAlignment="Center" Margin="0,0,20,0" />
+                        <CheckBox Content="Heartbeat every" IsChecked="{Binding HeartbeatEnabled}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox Text="{Binding HeartbeatIntervalMinutes, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource FieldTextBoxStyle}" Width="52" Padding="6,4" VerticalAlignment="Center" />
+                        <TextBlock Text="min" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <TextBlock Text="Approval requests expire after" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox Text="{Binding ApprovalTimeoutMinutes, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource FieldTextBoxStyle}" Width="52" Padding="6,4" VerticalAlignment="Center" />
+                        <TextBlock Text="min" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <TextBlock Text="{Binding DmStatusMessage}" Foreground="{Binding DmStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" />

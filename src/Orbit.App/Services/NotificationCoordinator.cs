@@ -1,15 +1,17 @@
 using System.Windows.Threading;
+using Orbit.App.Services.Discord;
 using Orbit.Core;
 using Orbit.Engine;
 
 namespace Orbit.App.Services;
 
 /// <summary>
-/// Listens to scan-engine events and routes them to Windows notifications, sound alerts, and
-/// the Discord webhook, according to the user's notification settings. Desktop notifications
-/// are delivered via a tray NotifyIcon balloon — on Windows 10+ these render as standard toast
-/// notifications in the Action Center, with no packaging identity required. All Discord sends
-/// are fire-and-forget: the webhook can never slow down or break the scan loop.
+/// Listens to scan-engine events and routes them to Windows notifications, sound alerts, the
+/// Discord webhook, and the Discord bot's DM queue, according to the user's notification
+/// settings. Desktop notifications are delivered via a tray NotifyIcon balloon — on Windows 10+
+/// these render as standard toast notifications in the Action Center, with no packaging identity
+/// required. All Discord sends are fire-and-forget (webhook) or enqueue-and-return (bot DM): the
+/// scan loop is never slowed down by either channel.
 ///
 /// This also owns the tray icon's minimize-to-tray behavior: closing the main window hides it
 /// instead of exiting (so the background scanner keeps running), left-clicking the tray icon
@@ -20,6 +22,7 @@ public sealed class NotificationCoordinator : IDisposable
 {
     private readonly AppSettingsService _settings;
     private readonly DiscordNotificationService _discord;
+    private readonly DiscordBotService _bot;
     private readonly Dispatcher _dispatcher;
     private readonly System.Windows.Forms.NotifyIcon _trayIcon;
 
@@ -40,10 +43,11 @@ public sealed class NotificationCoordinator : IDisposable
     /// actually shut down rather than hide.</summary>
     public event EventHandler? ExitRequested;
 
-    public NotificationCoordinator(ScanEngine engine, AppSettingsService settings, DiscordNotificationService discord)
+    public NotificationCoordinator(ScanEngine engine, AppSettingsService settings, DiscordNotificationService discord, DiscordBotService bot)
     {
         _settings = settings;
         _discord = discord;
+        _bot = bot;
         _dispatcher = Dispatcher.CurrentDispatcher;
 
         _trayIcon = new System.Windows.Forms.NotifyIcon
@@ -87,6 +91,11 @@ public sealed class NotificationCoordinator : IDisposable
         ShowToast("Watchlist hit",
             $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})", playSound: true);
         _ = _discord.NotifyWatchlistAsync(e.WatchLabel, e.Listing, e.Profit);
+
+        if (_settings.ScanSettings.DiscordDmEnabled && _settings.ScanSettings.DiscordNotifyWatchlist)
+        {
+            _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForWatchlist(e.WatchLabel, e.Listing, e.Profit, CurrencySymbol()));
+        }
     }
 
     private void ShowTrayMenu() => _dispatcher.Invoke(() =>
@@ -121,11 +130,18 @@ public sealed class NotificationCoordinator : IDisposable
             $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
             playSound: false);
         _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit);
+
+        if (_settings.ScanSettings.DiscordDmEnabled)
+        {
+            _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForOpportunity(e.Listing, e.Profit, CurrencySymbol()));
+        }
     }
 
     private void OnPurchaseOccurred(object? sender, PurchaseEventArgs e)
     {
         var p = e.Purchase;
+        var dmEnabled = _settings.ScanSettings.DiscordDmEnabled;
+        var symbol = CurrencySymbol();
 
         switch (p.Status)
         {
@@ -133,30 +149,54 @@ public sealed class NotificationCoordinator : IDisposable
                 // A blocked approval (over a cap, emergency stop) — tell the user why the Approve
                 // click didn't buy instead of leaving it looking like a dead button.
                 ShowToast("Approval blocked", $"{p.SkinName}: {blockReason}", playSound: true);
+                if (dmEnabled && _settings.ScanSettings.DiscordNotifyApprovalNeeded)
+                {
+                    _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForPurchase(
+                        "Approval Blocked", DiscordEmbedFormatter.ColorRed, p, symbol, blockReason));
+                }
                 break;
 
             case PurchaseStatus.PendingConfirmation:
                 ShowToast("Approval needed",
                     $"{p.SkinName} for {p.PurchasePrice:0.00} — open Orbit to approve", playSound: true);
                 _ = _discord.NotifyPendingApprovalAsync(p);
+                if (dmEnabled && _settings.ScanSettings.DiscordNotifyApprovalNeeded)
+                {
+                    _ = _bot.EnqueueApprovalDmAsync(
+                        DiscordEmbedFormatter.ForPurchase("Pending Purchase Approval", DiscordEmbedFormatter.ColorOrange, p, symbol), p.Id);
+                }
                 break;
 
             case PurchaseStatus.Filled:
                 ShowToast("Purchase complete",
                     $"Bought {p.SkinName} for {p.PurchasePrice:0.00}", playSound: true);
                 _ = _discord.NotifyPurchaseCompletedAsync(p, simulated: false);
+                if (dmEnabled && _settings.ScanSettings.DiscordNotifyPurchaseCompleted)
+                {
+                    _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForPurchase("Purchase Completed", DiscordEmbedFormatter.ColorGreen, p, symbol));
+                }
                 break;
 
             case PurchaseStatus.SimulatedFilled:
                 ShowToast("Simulated purchase",
                     $"[SIM] Bought {p.SkinName} for {p.PurchasePrice:0.00}", playSound: true);
                 _ = _discord.NotifyPurchaseCompletedAsync(p, simulated: true);
+                if (dmEnabled && _settings.ScanSettings.DiscordNotifyPurchaseCompleted)
+                {
+                    _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForPurchase(
+                        "Purchase Completed (Simulation)", DiscordEmbedFormatter.ColorGreen, p, symbol));
+                }
                 break;
 
             case PurchaseStatus.Failed:
                 ShowToast("Purchase failed",
                     $"{p.SkinName}: {e.Reason ?? "see Activity Log"}", playSound: true);
                 _ = _discord.NotifyPurchaseFailedAsync(p, e.Reason);
+                if (dmEnabled && _settings.ScanSettings.DiscordNotifyPurchaseFailed)
+                {
+                    _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForPurchase(
+                        "Purchase Failed", DiscordEmbedFormatter.ColorRed, p, symbol, e.Reason ?? "See the Activity Log"));
+                }
                 break;
         }
     }
@@ -170,7 +210,14 @@ public sealed class NotificationCoordinator : IDisposable
         // Deliberately Discord-only: the dashboard status bar already points at the Activity
         // Log, and a toast per failing scan cycle would be pure noise.
         _ = _discord.NotifyApiErrorAsync(e.Message);
+
+        if (_settings.ScanSettings.DiscordDmEnabled && _settings.ScanSettings.DiscordNotifyApiError)
+        {
+            _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForApiError(e.Message));
+        }
     }
+
+    private string CurrencySymbol() => DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
 
     private static string FormatPercent(decimal percent) =>
         $"{(percent >= 0 ? "+" : "")}{percent:0.#}%";

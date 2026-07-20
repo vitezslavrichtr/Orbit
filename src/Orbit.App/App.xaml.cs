@@ -60,9 +60,9 @@ public partial class App : Application
         services.AddSingleton<SkinCatalogService>();
         services.AddSingleton(sp => new DiscordNotificationService(
             () => sp.GetRequiredService<AppSettingsService>().ScanSettings,
-            sp.GetRequiredService<Orbit.Security.SecretVault>(),
             sp.GetRequiredService<ILogger<DiscordNotificationService>>(),
             sp.GetRequiredService<ActivityLogRepository>()));
+        services.AddSingleton<Orbit.App.Services.Discord.DiscordBotService>();
         services.AddSingleton<ProfileViewModel>();
         services.AddSingleton<NotificationCoordinator>();
 
@@ -89,6 +89,13 @@ public partial class App : Application
 
         var settings = Services.GetRequiredService<AppSettingsService>();
         await settings.LoadAsync();
+
+        // Fire-and-forget: the bot logging in (or discovering there's no token yet) must never
+        // delay the window from showing. DiscordBotService.StartAsync no-ops cleanly if disabled.
+        if (settings.ScanSettings.DiscordDmEnabled)
+        {
+            _ = Services.GetRequiredService<Orbit.App.Services.Discord.DiscordBotService>().StartAsync();
+        }
 
         var viewModel = Services.GetRequiredService<DashboardViewModel>();
         await viewModel.InitializeAsync();

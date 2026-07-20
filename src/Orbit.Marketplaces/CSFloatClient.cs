@@ -321,6 +321,17 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
         // CSFloat prices are in cents.
         var priceDecimal = priceEl.TryGetDecimal(out var cents) ? cents / 100m : 0m;
 
+        int? paintSeed = itemEl.TryGetProperty("paint_seed", out var seedEl) && seedEl.TryGetInt32(out var seed) ? seed : null;
+        string? inspectUrl = itemEl.TryGetProperty("inspect_link", out var inspectEl) ? inspectEl.GetString() : null;
+        string? iconUrl = BuildIconUrl(itemEl);
+        var stickers = itemEl.TryGetProperty("stickers", out var stickersEl) && stickersEl.ValueKind == JsonValueKind.Array
+            ? stickersEl.EnumerateArray()
+                .Select(s => s.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .ToList()
+            : (IReadOnlyList<string>)[];
+
         return new Listing
         {
             Id = idEl.GetString()!,
@@ -331,11 +342,26 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
             Float = floatValue,
             StatTrak = statTrak,
             Souvenir = souvenir,
+            Stickers = stickers,
             ListedPrice = priceDecimal,
             Currency = "USD",
             SeenAt = DateTimeOffset.UtcNow,
+            InspectUrl = inspectUrl,
+            IconUrl = iconUrl,
+            PaintSeed = paintSeed,
             EmbeddedReference = TryParseEmbeddedReference(el, itemEl, skinName, wear),
         };
+    }
+
+    /// <summary>CSFloat's item.icon_url is a bare Steam economy image hash, not a full URL.</summary>
+    private static string? BuildIconUrl(JsonElement itemEl)
+    {
+        if (!itemEl.TryGetProperty("icon_url", out var iconEl)) return null;
+        var hash = iconEl.GetString();
+        if (string.IsNullOrWhiteSpace(hash)) return null;
+        return hash.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? hash
+            : $"https://community.cloudflare.steamstatic.com/economy/image/{hash}";
     }
 
     /// <summary>

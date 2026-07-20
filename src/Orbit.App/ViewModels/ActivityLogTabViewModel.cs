@@ -43,6 +43,7 @@ public partial class ActivityLogTabViewModel : ObservableObject
     public ObservableCollection<ActivityLogRowDisplay> Entries { get; } = [];
     public ObservableCollection<PendingPurchaseDisplay> PendingApprovals { get; } = [];
 
+    [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private string _errorMessage = "";
 
     public ActivityLogTabViewModel(ActivityLogRepository activityLogRepository, PurchaseRepository purchaseRepository, PurchaseExecutor purchaseExecutor)
@@ -56,6 +57,7 @@ public partial class ActivityLogTabViewModel : ObservableObject
     [RelayCommand]
     public async Task RefreshAsync()
     {
+        IsLoading = true;
         try
         {
             ErrorMessage = "";
@@ -70,6 +72,10 @@ public partial class ActivityLogTabViewModel : ObservableObject
         catch (Exception ex)
         {
             ErrorMessage = $"Couldn't load activity log: {ex.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
         }
     }
 

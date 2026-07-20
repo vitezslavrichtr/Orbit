@@ -19,6 +19,15 @@ public sealed class EmptyToCollapsedConverter : IValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>Inverts a bool — e.g. disabling a "Refresh" button (IsEnabled) while IsLoading is true.</summary>
+public sealed class InverseBoolConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object parameter, CultureInfo culture) => value is not true;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 public sealed class BoolToStartStopConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>
@@ -69,6 +78,22 @@ public sealed class ConnectedStatusBrushConverter : IValueConverter
         value is true
             ? Application.Current.TryFindResource("SuccessGreenBrush")
             : Application.Current.TryFindResource("TextMutedBrush");
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>Maps DiscordBotService's textual connection status ("Connected" / "Connecting…" /
+/// "Disconnected") to a status-dot brush on the Profile page.</summary>
+public sealed class ConnectionStatusToBrushConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>
+        Application.Current.TryFindResource((value as string) switch
+        {
+            "Connected" => "SuccessGreenBrush",
+            "Connecting…" => "StatTrakOrangeBrush",
+            _ => "TextMutedBrush",
+        });
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();

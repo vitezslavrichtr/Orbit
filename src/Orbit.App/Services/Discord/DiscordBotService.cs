@@ -1,0 +1,372 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
+using Discord;
+using Discord.Interactions;
+using Discord.WebSocket;
+using Microsoft.Extensions.Logging;
+using Orbit.Core;
+using Orbit.Data;
+using Orbit.Engine;
+using Orbit.Security;
+
+namespace Orbit.App.Services.Discord;
+
+public enum DiscordConnectionState { Disconnected, Connecting, Connected }
+
+/// <summary>
+/// Owns Orbit's persistent Discord bot: a single gateway connection kept alive for as long as
+/// Orbit itself is running, auto-reconnecting through Discord.Net's own gateway client, exposing
+/// slash commands (DiscordCommandModule) and DM delivery (with Approve/Reject buttons for pending
+/// purchases) to the rest of the app. Outbound DMs go through an in-memory queue so a message
+/// enqueued while disconnected is simply held until the gateway reconnects, then sent in order —
+/// nothing is dropped on a transient outage.
+///
+/// Designed around a single configured recipient (ScanSettings.DiscordUserId) today, but every
+/// DM-sending path takes/enqueues a request rather than assuming "the" user, so adding multiple
+/// recipients later is a matter of fanning out EnqueueDmAsync, not a redesign.
+/// </summary>
+public sealed class DiscordBotService : IAsyncDisposable
+{
+    private readonly SecretVault _vault;
+    private readonly ILogger<DiscordBotService> _logger;
+    private readonly ActivityLogRepository _activityLog;
+    private readonly AppSettingsService _settings;
+    private readonly ScanRunRepository _scanRunRepository;
+    private readonly StatisticsService _statisticsService;
+    private readonly IServiceProvider _serviceProvider;
+
+    private readonly DiscordSocketClient _client;
+    private readonly InteractionService _interactions;
+
+    private readonly Channel<DiscordDmRequest> _outbox = Channel.CreateUnbounded<DiscordDmRequest>();
+    private readonly ConcurrentDictionary<int, PendingApproval> _pendingApprovals = new();
+
+    private CancellationTokenSource? _lifetimeCts;
+    private Task? _drainTask;
+    private Task? _sweepTask;
+    private Task? _heartbeatTask;
+    private Task? _dailySummaryTask;
+    private DateTimeOffset _connectedAtUtc;
+    private DateTimeOffset _lastHeartbeatAtUtc;
+    private bool _modulesRegistered;
+
+    public DiscordConnectionState State { get; private set; } = DiscordConnectionState.Disconnected;
+
+    public event EventHandler<DiscordConnectionState>? ConnectionStateChanged;
+
+    private sealed record PendingApproval(IUserMessage Message, DateTimeOffset ExpiresAt);
+
+    public DiscordBotService(
+        SecretVault vault, ILogger<DiscordBotService> logger, ActivityLogRepository activityLog,
+        AppSettingsService settings, ScanRunRepository scanRunRepository, StatisticsService statisticsService,
+        IServiceProvider serviceProvider)
+    {
+        _vault = vault;
+        _logger = logger;
+        _activityLog = activityLog;
+        _settings = settings;
+        _scanRunRepository = scanRunRepository;
+        _statisticsService = statisticsService;
+        _serviceProvider = serviceProvider;
+
+        _client = new DiscordSocketClient(new DiscordSocketConfig
+        {
+            GatewayIntents = GatewayIntents.Guilds | GatewayIntents.DirectMessages,
+            LogLevel = LogSeverity.Warning,
+        });
+        _interactions = new InteractionService(_client);
+
+        _client.Log += OnClientLogAsync;
+        _client.Ready += OnReadyAsync;
+        _client.Connected += OnConnectedAsync;
+        _client.Disconnected += OnDisconnectedAsync;
+        _client.InteractionCreated += OnInteractionCreatedAsync;
+    }
+
+    /// <summary>No-ops if no bot token is configured yet — the bot is entirely optional, and a
+    /// fresh install has nothing to log in with.</summary>
+    public async Task StartAsync(CancellationToken ct = default)
+    {
+        if (_lifetimeCts is not null) return; // already started
+
+        var token = _vault.GetSecret(CredentialKeys.DiscordBotToken);
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            _logger.LogInformation("Discord bot not started: no bot token configured.");
+            return;
+        }
+
+        if (!_modulesRegistered)
+        {
+            await _interactions.AddModuleAsync<DiscordCommandModule>(_serviceProvider);
+            _modulesRegistered = true;
+        }
+
+        _lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        SetState(DiscordConnectionState.Connecting);
+
+        try
+        {
+            await _client.LoginAsync(TokenType.Bot, token);
+            await _client.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Discord bot failed to start");
+            SetState(DiscordConnectionState.Disconnected);
+            await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed, $"Discord bot could not connect: {ex.Message}", ct);
+            _lifetimeCts.Dispose();
+            _lifetimeCts = null;
+            return;
+        }
+
+        var lifetimeToken = _lifetimeCts.Token;
+        _connectedAtUtc = DateTimeOffset.UtcNow;
+        _lastHeartbeatAtUtc = _connectedAtUtc;
+        _drainTask = DrainOutboxAsync(lifetimeToken);
+        _sweepTask = SweepExpiredApprovalsAsync(lifetimeToken);
+        _heartbeatTask = HeartbeatLoopAsync(lifetimeToken);
+        _dailySummaryTask = DailySummaryLoopAsync(lifetimeToken);
+    }
+
+    public async Task StopAsync()
+    {
+        if (_lifetimeCts is null) return;
+        _lifetimeCts.Cancel();
+
+        foreach (var task in new[] { _drainTask, _sweepTask, _heartbeatTask, _dailySummaryTask })
+        {
+            if (task is null) continue;
+            try { await task; } catch (OperationCanceledException) { /* expected on stop */ }
+        }
+
+        try
+        {
+            await _client.LogoutAsync();
+            await _client.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error while stopping Discord bot");
+        }
+
+        SetState(DiscordConnectionState.Disconnected);
+        _lifetimeCts.Dispose();
+        _lifetimeCts = null;
+    }
+
+    /// <summary>Queues a plain notification DM. Held in memory until the bot is connected —
+    /// nothing is sent (or lost) while offline.</summary>
+    public ValueTask EnqueueDmAsync(EmbedContent embed) =>
+        _outbox.Writer.WriteAsync(new DiscordDmRequest(embed, null));
+
+    /// <summary>Queues a pending-purchase DM with Approve/Reject buttons and starts its
+    /// auto-expiry countdown once it's actually sent.</summary>
+    public ValueTask EnqueueApprovalDmAsync(EmbedContent embed, int purchaseId) =>
+        _outbox.Writer.WriteAsync(new DiscordDmRequest(embed, purchaseId));
+
+    private async Task DrainOutboxAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var request in _outbox.Reader.ReadAllAsync(ct))
+            {
+                // A request enqueued mid-outage just waits here — no special resume logic needed,
+                // this loop is the resume logic: it keeps polling connection state and, once
+                // Connected, drains whatever built up in order.
+                while (State != DiscordConnectionState.Connected)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                }
+
+                try
+                {
+                    await SendDmAsync(request, ct);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to deliver a queued Discord DM");
+                    await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+                        $"Discord bot could not deliver a DM: {ex.Message}", ct);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // expected on stop
+        }
+    }
+
+    private async Task SendDmAsync(DiscordDmRequest request, CancellationToken ct)
+    {
+        var userIdRaw = _settings.ScanSettings.DiscordUserId;
+        if (!ulong.TryParse(userIdRaw, out var userId))
+        {
+            _logger.LogWarning("Discord DM skipped: no valid Discord user ID configured.");
+            return;
+        }
+
+        var options = new RequestOptions { CancelToken = ct };
+        var user = await _client.Rest.GetUserAsync(userId, options);
+        if (user is null)
+        {
+            await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+                "Discord bot could not resolve the configured Discord user ID — check it on the Profile page.", ct);
+            return;
+        }
+
+        var dm = await user.CreateDMChannelAsync(options);
+        var embed = request.Embed.ToDiscordEmbed();
+
+        MessageComponent? components = null;
+        if (request.ApprovalPurchaseId is { } purchaseId)
+        {
+            components = new ComponentBuilder()
+                .WithButton("Approve", $"orbit_approve:{purchaseId}", ButtonStyle.Success)
+                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger)
+                .Build();
+        }
+
+        var message = await dm.SendMessageAsync(embed: embed, components: components, options: options);
+
+        if (request.ApprovalPurchaseId is { } id)
+        {
+            var timeoutMinutes = Math.Max(1, _settings.ScanSettings.DiscordApprovalTimeoutMinutes);
+            _pendingApprovals[id] = new PendingApproval(message, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(timeoutMinutes));
+        }
+    }
+
+    private async Task SweepExpiredApprovalsAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromMinutes(1), ct); }
+            catch (OperationCanceledException) { break; }
+
+            var now = DateTimeOffset.UtcNow;
+            foreach (var (purchaseId, pending) in _pendingApprovals)
+            {
+                if (pending.ExpiresAt > now) continue;
+                if (!_pendingApprovals.TryRemove(purchaseId, out _)) continue;
+
+                try
+                {
+                    await pending.Message.ModifyAsync(m =>
+                    {
+                        m.Content = "This approval request expired without a response.";
+                        m.Components = new ComponentBuilder().Build();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to edit an expired Discord approval message");
+                }
+
+                await _activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
+                    $"Discord approval request for purchase #{purchaseId} expired without a response.", ct);
+            }
+        }
+    }
+
+    private async Task HeartbeatLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var intervalMinutes = Math.Max(5, _settings.ScanSettings.DiscordHeartbeatIntervalMinutes);
+            try { await Task.Delay(TimeSpan.FromMinutes(intervalMinutes), ct); }
+            catch (OperationCanceledException) { break; }
+
+            if (!_settings.ScanSettings.DiscordHeartbeatEnabled || !_settings.ScanSettings.DiscordDmEnabled) continue;
+
+            var since = _lastHeartbeatAtUtc;
+            _lastHeartbeatAtUtc = DateTimeOffset.UtcNow;
+            var runs = await _scanRunRepository.GetSinceAsync(since.UtcDateTime, ct);
+
+            var embed = DiscordEmbedFormatter.ForHeartbeat(
+                DateTimeOffset.UtcNow - _connectedAtUtc, runs.Count, runs.Sum(r => r.Matched), runs.Sum(r => r.Purchased));
+            await EnqueueDmAsync(embed);
+        }
+    }
+
+    /// <summary>Fires roughly once every 24h of continuous bot uptime rather than at a fixed
+    /// clock time — simpler, and "daily" only needs to mean "about once a day," not midnight-exact.</summary>
+    private async Task DailySummaryLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromHours(24), ct); }
+            catch (OperationCanceledException) { break; }
+
+            if (!_settings.ScanSettings.DiscordDailySummaryEnabled || !_settings.ScanSettings.DiscordDmEnabled) continue;
+
+            var today = await _statisticsService.BuildAsync(StatsPeriod.Today, ct);
+            var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
+            await EnqueueDmAsync(DiscordEmbedFormatter.ForDailySummary(today, symbol));
+        }
+    }
+
+    private async Task OnReadyAsync()
+    {
+        try
+        {
+            await _interactions.RegisterCommandsGloballyAsync();
+            _logger.LogInformation("Discord slash commands registered.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to register Discord slash commands");
+        }
+    }
+
+    private Task OnConnectedAsync()
+    {
+        SetState(DiscordConnectionState.Connected);
+        return Task.CompletedTask;
+    }
+
+    private Task OnDisconnectedAsync(Exception ex)
+    {
+        // Discord.Net's own gateway client reconnects automatically — this is purely for
+        // surfacing status to the UI, not a manual retry loop.
+        _logger.LogWarning(ex, "Discord gateway disconnected — reconnecting automatically");
+        SetState(DiscordConnectionState.Connecting);
+        return Task.CompletedTask;
+    }
+
+    private async Task OnInteractionCreatedAsync(SocketInteraction interaction)
+    {
+        try
+        {
+            var context = new SocketInteractionContext(_client, interaction);
+            await _interactions.ExecuteCommandAsync(context, _serviceProvider);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Discord interaction handling failed");
+        }
+    }
+
+    private Task OnClientLogAsync(LogMessage message)
+    {
+        if (message.Exception is not null)
+            _logger.LogWarning(message.Exception, "Discord.Net [{Source}]: {Message}", message.Source, message.Message);
+        else
+            _logger.LogDebug("Discord.Net [{Source}]: {Message}", message.Source, message.Message);
+        return Task.CompletedTask;
+    }
+
+    private void SetState(DiscordConnectionState state)
+    {
+        if (State == state) return;
+        State = state;
+        ConnectionStateChanged?.Invoke(this, state);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync();
+        _client.Dispose();
+    }
+}
+
+public sealed record DiscordDmRequest(EmbedContent Embed, int? ApprovalPurchaseId);

@@ -24,6 +24,8 @@
             <conv:SignToBrushConverter x:Key="SignToBrushConverter" />
             <conv:ActivePageToBrushConverter x:Key="ActivePageToBrushConverter" />
             <conv:ErrorToBrushConverter x:Key="ErrorToBrushConverter" />
+            <conv:ConnectionStatusToBrushConverter x:Key="ConnectionStatusToBrushConverter" />
+            <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
 
             <Style TargetType="Window">
                 <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />

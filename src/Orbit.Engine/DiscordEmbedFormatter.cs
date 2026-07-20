@@ -1,0 +1,165 @@
+using System.Globalization;
+using Orbit.Core;
+using Orbit.Data;
+
+namespace Orbit.Engine;
+
+public sealed record EmbedField(string Name, string Value, bool Inline);
+
+/// <summary>Everything needed to render one Discord embed, independent of whichever transport
+/// (webhook REST call or the bot's gateway-connected DM) ends up sending it.</summary>
+public sealed record EmbedContent(
+    string Title, int Color, string? Description, IReadOnlyList<EmbedField> Fields,
+    string? ThumbnailUrl, string? Url, DateTimeOffset Timestamp);
+
+/// <summary>
+/// Pure, side-effect-free builder for every Discord embed Orbit sends — opportunities, watchlist
+/// hits, pending approvals, completed/failed purchases, API errors, daily summaries, heartbeats.
+/// No Discord.Net or WPF types here on purpose: this lives at the same tier as StatisticsService,
+/// is exercised directly by unit tests, and both the webhook (Orbit.App's
+/// DiscordNotificationService) and the gateway bot (Orbit.App's DiscordBotService) build their
+/// own wire format from the same EmbedContent so the two channels never drift in what information
+/// they show.
+/// </summary>
+public static class DiscordEmbedFormatter
+{
+    public const int ColorGreen = 0x1EEF24;
+    public const int ColorOrange = 0xFF9D00;
+    public const int ColorRed = 0xFF1A1A;
+    public const int ColorBlue = 0x374CFF;
+
+    public static EmbedContent ForOpportunity(Listing listing, ProfitBreakdown profit, string currencySymbol)
+    {
+        var fields = new List<EmbedField> { new("Item", listing.SkinName, false) };
+        AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
+        fields.Add(new EmbedField("Marketplace", listing.Marketplace.ToString(), true));
+        AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers, listing.InspectUrl);
+
+        return new EmbedContent("Opportunity Found", ColorGreen, null, fields,
+            listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow);
+    }
+
+    public static EmbedContent ForWatchlist(string watchLabel, Listing listing, ProfitBreakdown profit, string currencySymbol)
+    {
+        var fields = new List<EmbedField> { new("Watch", watchLabel, false), new("Item", listing.SkinName, false) };
+        AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
+        fields.Add(new EmbedField("Marketplace", listing.Marketplace.ToString(), true));
+        AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers, listing.InspectUrl);
+
+        return new EmbedContent("Watchlist Hit", ColorBlue, null, fields,
+            listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow);
+    }
+
+    public static EmbedContent ForPurchase(string title, int color, PurchaseEntity purchase, string currencySymbol, string? reason = null)
+    {
+        var fields = new List<EmbedField> { new("Item", purchase.SkinName, false) };
+        AppendPriceFields(fields, currencySymbol, purchase.PurchasePrice, purchase.EstimatedSellPrice, purchase.ExpectedProfit, purchase.ExpectedProfitPercent);
+        fields.Add(new EmbedField("Marketplace", purchase.Marketplace.ToString(), true));
+
+        var stickers = string.IsNullOrWhiteSpace(purchase.StickersCsv)
+            ? (IReadOnlyList<string>)[]
+            : purchase.StickersCsv.Split(", ", StringSplitOptions.RemoveEmptyEntries);
+        AppendItemDetailFields(fields, purchase.Float, purchase.PaintSeed, stickers, purchase.InspectUrl);
+
+        if (reason is not null) fields.Add(new EmbedField("Reason", reason, false));
+
+        return new EmbedContent(title, color, null, fields,
+            purchase.IconUrl, ListingUrl(purchase.Marketplace, purchase.ListingId), DateTimeOffset.UtcNow);
+    }
+
+    public static EmbedContent ForApiError(string message) =>
+        new("API Error", ColorRed, null, [new EmbedField("Details", Truncate(message, 900), false)], null, null, DateTimeOffset.UtcNow);
+
+    public static EmbedContent ForStatus(bool scanRunning, TradeMode tradeMode, PurchaseMode purchaseMode, bool emergencyStop,
+        int scansToday, int matchesToday, int purchasesToday, decimal avgOpportunityProfitPercent)
+    {
+        var fields = new List<EmbedField>
+        {
+            new("Scanner", scanRunning ? "Running" : "Stopped", true),
+            new("Mode", $"{tradeMode} / {purchaseMode}", true),
+            new("Emergency Stop", emergencyStop ? "ACTIVE" : "Off", true),
+            new("Scans Today", scansToday.ToString(), true),
+            new("Matches Today", matchesToday.ToString(), true),
+            new("Purchases Today", purchasesToday.ToString(), true),
+            new("Avg Opportunity Profit", FormatPercent(avgOpportunityProfitPercent), true),
+        };
+        return new EmbedContent("Orbit Status", emergencyStop ? ColorRed : ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
+    }
+
+    public static EmbedContent ForDailySummary(StatisticsSummary today, string currencySymbol)
+    {
+        var fields = new List<EmbedField>
+        {
+            new("Scans", today.TotalScans.ToString(), true),
+            new("Listings Scanned", today.ListingsScanned.ToString(), true),
+            new("Opportunities", today.OpportunitiesFound.ToString(), true),
+            new("Purchases", today.Purchases.ToString(), true),
+            new("Success Rate", string.Create(CultureInfo.InvariantCulture, $"{today.SuccessRatePercent:0.#}%"), true),
+            new("Avg Profit", FormatPercent(today.AverageOpportunityProfitPercent), true),
+        };
+        if (today.BestTradeLabel is { } label)
+            fields.Add(new EmbedField("Best Trade", string.Create(CultureInfo.InvariantCulture, $"{label} ({currencySymbol}{today.BestTradeProfit:0.00})"), false));
+
+        return new EmbedContent("Daily Summary", ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
+    }
+
+    public static EmbedContent ForHeartbeat(TimeSpan onlineFor, int scansSince, int matchesSince, int purchasesSince)
+    {
+        var fields = new List<EmbedField>
+        {
+            new("Online For", FormatDuration(onlineFor), true),
+            new("Scans", scansSince.ToString(), true),
+            new("Matches", matchesSince.ToString(), true),
+            new("Purchases", purchasesSince.ToString(), true),
+        };
+        return new EmbedContent("Orbit is online", ColorGreen, null, fields, null, null, DateTimeOffset.UtcNow);
+    }
+
+    // Every numeric interpolation below goes through CultureInfo.InvariantCulture explicitly —
+    // this must format identically regardless of the machine's locale (comma- vs. dot-decimal),
+    // not rely on App.xaml.cs having forced the thread's culture, since this class is also
+    // exercised directly by unit tests running under whatever culture the test host started with.
+    private static void AppendPriceFields(
+        List<EmbedField> fields, string currencySymbol, decimal listedPrice, decimal estimatedSellPrice, decimal profit, decimal profitPercent)
+    {
+        fields.Add(new EmbedField("Listed Price", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{listedPrice:0.00}"), true));
+        fields.Add(new EmbedField("Estimated Value", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{estimatedSellPrice:0.00}"), true));
+        fields.Add(new EmbedField("Expected Profit", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{profit:0.00}"), true));
+        fields.Add(new EmbedField("Profit %", FormatPercent(profitPercent), true));
+    }
+
+    private static void AppendItemDetailFields(
+        List<EmbedField> fields, double? floatValue, int? paintSeed, IReadOnlyList<string> stickers, string? inspectUrl)
+    {
+        if (floatValue is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####", CultureInfo.InvariantCulture), true));
+        if (paintSeed is { } seed) fields.Add(new EmbedField("Pattern", seed.ToString(CultureInfo.InvariantCulture), true));
+        if (stickers.Count > 0) fields.Add(new EmbedField("Stickers", string.Join(", ", stickers), false));
+        if (!string.IsNullOrWhiteSpace(inspectUrl)) fields.Add(new EmbedField("Inspect", $"[Open in-game]({inspectUrl})", false));
+    }
+
+    private static string? ListingUrl(Marketplace marketplace, string listingId) => marketplace switch
+    {
+        Marketplace.CSFloat when listingId.Length > 0 => $"https://csfloat.com/item/{Uri.EscapeDataString(listingId)}",
+        _ => null,
+    };
+
+    private static string FormatDuration(TimeSpan span) =>
+        span.TotalDays >= 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalDays}d {span.Hours}h")
+            : string.Create(CultureInfo.InvariantCulture, $"{(int)span.TotalHours}h {span.Minutes}m");
+
+    private static string FormatPercent(decimal percent) =>
+        string.Create(CultureInfo.InvariantCulture, $"{(percent >= 0 ? "+" : "")}{percent:0.#}%");
+
+    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max] + "…";
+
+    /// <summary>Shared by every Discord surface (webhook payloads, bot embeds, slash command
+    /// replies) so a price never renders as a bare, currency-ambiguous number.</summary>
+    public static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
+    {
+        "USD" => "$",
+        "EUR" => "€",
+        "GBP" => "£",
+        _ => "",
+    };
+}

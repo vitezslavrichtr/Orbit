@@ -1,0 +1,224 @@
+using Orbit.Core;
+using Orbit.Data;
+using Orbit.Engine;
+
+namespace Orbit.Tests;
+
+public class DiscordEmbedFormatterTests
+{
+    private static Listing BuildListing(
+        double? floatValue = 0.15, int? paintSeed = null, IReadOnlyList<string>? stickers = null,
+        string? inspectUrl = null, string? iconUrl = null) => new()
+    {
+        Id = "listing-1",
+        Marketplace = Marketplace.CSFloat,
+        AssetId = "asset-1",
+        SkinName = "AK-47 | Redline",
+        Wear = SkinWear.FieldTested,
+        Float = floatValue,
+        Stickers = stickers ?? [],
+        ListedPrice = 10m,
+        Currency = "USD",
+        SeenAt = DateTimeOffset.UtcNow,
+        InspectUrl = inspectUrl,
+        IconUrl = iconUrl,
+        PaintSeed = paintSeed,
+    };
+
+    private static readonly ProfitBreakdown Profit = new()
+    {
+        PurchasePrice = 10m, EstimatedSellPrice = 20m, SellFeeRate = 0.02m,
+        SellingFees = 0.4m, NetProceeds = 19.6m, Profit = 9.6m, ProfitPercent = 96m,
+    };
+
+    [Fact]
+    public void ForOpportunity_IncludesCorePriceFields()
+    {
+        var content = DiscordEmbedFormatter.ForOpportunity(BuildListing(), Profit, "$");
+
+        Assert.Equal("Opportunity Found", content.Title);
+        Assert.Contains(content.Fields, f => f.Name == "Item" && f.Value == "AK-47 | Redline");
+        Assert.Contains(content.Fields, f => f.Name == "Listed Price" && f.Value == "$10.00");
+        Assert.Contains(content.Fields, f => f.Name == "Estimated Value" && f.Value == "$20.00");
+        Assert.Contains(content.Fields, f => f.Name == "Expected Profit" && f.Value == "$9.60");
+        Assert.Contains(content.Fields, f => f.Name == "Profit %" && f.Value == "+96%");
+        Assert.Contains(content.Fields, f => f.Name == "Marketplace" && f.Value == "CSFloat");
+    }
+
+    [Fact]
+    public void ForOpportunity_NoOptionalItemData_OmitsThoseFieldsEntirely()
+    {
+        var content = DiscordEmbedFormatter.ForOpportunity(
+            BuildListing(floatValue: null, paintSeed: null, stickers: [], inspectUrl: null, iconUrl: null), Profit, "$");
+
+        Assert.DoesNotContain(content.Fields, f => f.Name == "Float");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "Pattern");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "Stickers");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "Inspect");
+        Assert.Null(content.ThumbnailUrl);
+    }
+
+    [Fact]
+    public void ForOpportunity_WithFloatPatternStickersInspectAndThumbnail_IncludesAllOfThem()
+    {
+        var listing = BuildListing(
+            floatValue: 0.012, paintSeed: 387, stickers: ["Sticker | Crown (Foil)"],
+            inspectUrl: "steam://rungame/730/inspect", iconUrl: "https://example.com/icon.png");
+
+        var content = DiscordEmbedFormatter.ForOpportunity(listing, Profit, "$");
+
+        Assert.Contains(content.Fields, f => f.Name == "Float" && f.Value == "0.012");
+        Assert.Contains(content.Fields, f => f.Name == "Pattern" && f.Value == "387");
+        Assert.Contains(content.Fields, f => f.Name == "Stickers" && f.Value == "Sticker | Crown (Foil)");
+        Assert.Contains(content.Fields, f => f.Name == "Inspect" && f.Value.Contains("steam://rungame/730/inspect"));
+        Assert.Equal("https://example.com/icon.png", content.ThumbnailUrl);
+    }
+
+    [Fact]
+    public void ForOpportunity_CSFloatListing_SetsClickableListingUrl()
+    {
+        var content = DiscordEmbedFormatter.ForOpportunity(BuildListing(), Profit, "$");
+        Assert.Equal("https://csfloat.com/item/listing-1", content.Url);
+    }
+
+    [Fact]
+    public void ForWatchlist_IncludesWatchLabelAndItemFields()
+    {
+        var content = DiscordEmbedFormatter.ForWatchlist("My AK Watch", BuildListing(), Profit, "€");
+
+        Assert.Equal("Watchlist Hit", content.Title);
+        Assert.Contains(content.Fields, f => f.Name == "Watch" && f.Value == "My AK Watch");
+        Assert.Contains(content.Fields, f => f.Name == "Listed Price" && f.Value == "€10.00");
+    }
+
+    private static PurchaseEntity BuildPurchase(string? stickersCsv = null, int? paintSeed = null, string? inspectUrl = null) => new()
+    {
+        Id = 42,
+        AssetId = "asset-1",
+        ListingId = "listing-1",
+        Marketplace = Marketplace.CSFloat,
+        SkinName = "AWP | Dragon Lore",
+        Wear = SkinWear.FactoryNew,
+        Float = 0.03,
+        PurchasePrice = 100m,
+        EstimatedSellPrice = 150m,
+        ExpectedProfit = 45m,
+        ExpectedProfitPercent = 45m,
+        TradeMode = TradeMode.Simulation,
+        Status = PurchaseStatus.SimulatedFilled,
+        CreatedAtUtc = DateTime.UtcNow,
+        StickersCsv = stickersCsv,
+        PaintSeed = paintSeed,
+        InspectUrl = inspectUrl,
+    };
+
+    [Fact]
+    public void ForPurchase_SplitsStickersCsvBackIntoIndividualFieldEntries()
+    {
+        var purchase = BuildPurchase(stickersCsv: "Titan (Holo), iBUYPOWER (Holo)");
+        var content = DiscordEmbedFormatter.ForPurchase("Purchase Completed", DiscordEmbedFormatter.ColorGreen, purchase, "$");
+
+        Assert.Contains(content.Fields, f => f.Name == "Stickers" && f.Value == "Titan (Holo), iBUYPOWER (Holo)");
+    }
+
+    [Fact]
+    public void ForPurchase_ReasonProvided_AddsReasonFieldLast()
+    {
+        var content = DiscordEmbedFormatter.ForPurchase(
+            "Purchase Failed", DiscordEmbedFormatter.ColorRed, BuildPurchase(), "$", reason: "insufficient balance");
+
+        Assert.Equal("insufficient balance", content.Fields[^1].Value);
+        Assert.Equal("Reason", content.Fields[^1].Name);
+    }
+
+    [Fact]
+    public void ForPurchase_NoReason_OmitsReasonField()
+    {
+        var content = DiscordEmbedFormatter.ForPurchase("Purchase Completed", DiscordEmbedFormatter.ColorGreen, BuildPurchase(), "$");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "Reason");
+    }
+
+    [Fact]
+    public void ForApiError_TruncatesVeryLongMessages()
+    {
+        var content = DiscordEmbedFormatter.ForApiError(new string('x', 2000));
+        var detail = Assert.Single(content.Fields);
+        Assert.True(detail.Value.Length <= 901); // 900 chars + the ellipsis character
+        Assert.EndsWith("…", detail.Value);
+    }
+
+    [Fact]
+    public void ForStatus_EmergencyStopActive_UsesRedColor()
+    {
+        var content = DiscordEmbedFormatter.ForStatus(
+            scanRunning: false, TradeMode.Live, PurchaseMode.Confirmation, emergencyStop: true,
+            scansToday: 0, matchesToday: 0, purchasesToday: 0, avgOpportunityProfitPercent: 0m);
+
+        Assert.Equal(DiscordEmbedFormatter.ColorRed, content.Color);
+        Assert.Contains(content.Fields, f => f.Name == "Emergency Stop" && f.Value == "ACTIVE");
+    }
+
+    [Fact]
+    public void ForStatus_NotStopped_UsesBlueColor()
+    {
+        var content = DiscordEmbedFormatter.ForStatus(
+            scanRunning: true, TradeMode.Simulation, PurchaseMode.Confirmation, emergencyStop: false,
+            scansToday: 5, matchesToday: 2, purchasesToday: 1, avgOpportunityProfitPercent: 12.5m);
+
+        Assert.Equal(DiscordEmbedFormatter.ColorBlue, content.Color);
+        Assert.Contains(content.Fields, f => f.Name == "Scanner" && f.Value == "Running");
+        Assert.Contains(content.Fields, f => f.Name == "Avg Opportunity Profit" && f.Value == "+12.5%");
+    }
+
+    [Fact]
+    public void ForDailySummary_BestTradePresent_AddsBestTradeField()
+    {
+        var summary = new StatisticsSummary(
+            StatsPeriod.Today, TotalScans: 10, ListingsScanned: 500, OpportunitiesFound: 8, AverageScanMs: 120,
+            Purchases: 3, Attempts: 3, SuccessRatePercent: 100m, AverageOpportunityProfit: 5m, AverageOpportunityProfitPercent: 15m,
+            BestTradeProfit: 42.5m, BestTradeLabel: "Karambit | Fade",
+            MarketplaceBreakdown: [], TopSkins: []);
+
+        var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
+
+        Assert.Contains(content.Fields, f => f.Name == "Best Trade" && f.Value == "Karambit | Fade ($42.50)");
+    }
+
+    [Fact]
+    public void ForDailySummary_NoBestTrade_OmitsBestTradeField()
+    {
+        var summary = new StatisticsSummary(
+            StatsPeriod.Today, 0, 0, 0, 0, 0, 0, 0m, 0m, 0m, 0m, null, [], []);
+
+        var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
+
+        Assert.DoesNotContain(content.Fields, f => f.Name == "Best Trade");
+    }
+
+    [Theory]
+    [InlineData(30, 0, "0h 30m")]
+    [InlineData(90, 0, "1h 30m")]
+    public void ForHeartbeat_UnderADay_FormatsAsHoursAndMinutes(int minutes, int extraDays, string expected)
+    {
+        var content = DiscordEmbedFormatter.ForHeartbeat(TimeSpan.FromMinutes(minutes) + TimeSpan.FromDays(extraDays), 3, 1, 0);
+        Assert.Contains(content.Fields, f => f.Name == "Online For" && f.Value == expected);
+    }
+
+    [Fact]
+    public void ForHeartbeat_OverADay_FormatsAsDaysAndHours()
+    {
+        var content = DiscordEmbedFormatter.ForHeartbeat(TimeSpan.FromDays(2) + TimeSpan.FromHours(5), 10, 4, 1);
+        Assert.Contains(content.Fields, f => f.Name == "Online For" && f.Value == "2d 5h");
+    }
+
+    [Theory]
+    [InlineData("USD", "$")]
+    [InlineData("usd", "$")]
+    [InlineData("EUR", "€")]
+    [InlineData("GBP", "£")]
+    [InlineData("JPY", "")]
+    public void CurrencySymbol_MapsKnownCurrenciesCaseInsensitively(string currency, string expected)
+    {
+        Assert.Equal(expected, DiscordEmbedFormatter.CurrencySymbol(currency));
+    }
+}

@@ -125,11 +125,20 @@ namespace Orbit.Data.Migrations
                     b.Property<double?>("Float")
                         .HasColumnType("REAL");
 
+                    b.Property<string>("IconUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InspectUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ListingId")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Marketplace")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PaintSeed")
                         .HasColumnType("INTEGER");
 
                     b.Property<decimal>("PurchasePrice")
@@ -156,6 +165,9 @@ namespace Orbit.Data.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("StickersCsv")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("TradeMode")
                         .HasColumnType("INTEGER");

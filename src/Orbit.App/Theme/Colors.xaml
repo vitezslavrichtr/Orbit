@@ -15,7 +15,10 @@
     <Color x:Key="TextMutedColor">#8A8C8E</Color>
     <Color x:Key="AccentBlueColor">#374CFF</Color>
     <Color x:Key="SuccessGreenColor">#1EEF24</Color>
-    <Color x:Key="DangerRedColor">#FF1A1A</Color>
+    <!-- Bumped from #FF1A1A: that read ~4.15:1 against CardBackgroundColor for small caption-size
+         error text (SellError/WatchAddError/LiveConfirmationError), under WCAG AA's 4.5:1 floor.
+         This shade is ~4.54:1 while still reading unambiguously as "danger" red. -->
+    <Color x:Key="DangerRedColor">#FF3B3B</Color>
     <Color x:Key="StatTrakOrangeColor">#FF9D00</Color>
     <Color x:Key="CovertRedColor">#FF0004</Color>
 

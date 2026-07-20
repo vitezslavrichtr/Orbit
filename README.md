@@ -123,10 +123,11 @@ machines.
 ## Discord Notifications
 
 Orbit can deliver alerts to Discord two ways, independently: an outgoing **webhook** to a channel
-(no bot invitation or server permissions required), and/or **direct messages** from a bot you
-create (requires inviting that bot to a server you're also in). See
-[`docs/discord-bot.md`](docs/discord-bot.md) for the full setup guide, notification reference, and
-Discord Developer Portal listing details.
+(no bot invitation or server permissions required), and/or a **persistent bot** you create that
+runs for as long as Orbit is open — DMing you directly, letting you approve or reject pending
+purchases with a button, and answering `/status`, `/pause`, `/resume`, and `/emergencystop` slash
+commands. See [`docs/discord-bot.md`](docs/discord-bot.md) for the full setup guide, notification
+reference, and Discord Developer Portal listing details.
 
 ## Security & Privacy
 
@@ -146,8 +147,8 @@ Common questions about supported marketplaces, notifications, and troubleshootin
 
 ## Roadmap
 
-Planned work, including historical price trend charts, expanded marketplace support, and an
-interactive Discord bot, is tracked in [`docs/roadmap.md`](docs/roadmap.md).
+Planned work, including historical price trend charts and expanded marketplace support, is
+tracked in [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Contributing
 

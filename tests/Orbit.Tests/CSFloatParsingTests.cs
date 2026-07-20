@@ -121,6 +121,65 @@ public class CSFloatParsingTests
     }
 
     [Fact]
+    public void ParseListings_ItemMetadata_ParsesIconPaintSeedInspectAndStickers()
+    {
+        var json = """
+            [{
+                "id": "1",
+                "price": 26000,
+                "item": {
+                    "asset_id": "22547095285",
+                    "float_value": 0.028,
+                    "is_stattrak": false,
+                    "is_souvenir": false,
+                    "market_hash_name": "M4A4 | Poseidon (Factory New)",
+                    "paint_seed": 420,
+                    "inspect_link": "steam://rungame/730/inspect",
+                    "icon_url": "-9a81dlWLwJ2UUGb",
+                    "stickers": [ { "name": "Sticker | Crown (Foil)" }, { "name": "Titan (Holo) | Katowice 2014" } ]
+                }
+            }]
+            """;
+
+        var listing = Assert.Single(CSFloatClient.ParseListings(Parse(json)));
+
+        Assert.Equal(420, listing.PaintSeed);
+        Assert.Equal("steam://rungame/730/inspect", listing.InspectUrl);
+        Assert.Equal("https://community.cloudflare.steamstatic.com/economy/image/-9a81dlWLwJ2UUGb", listing.IconUrl);
+        Assert.Equal(["Sticker | Crown (Foil)", "Titan (Holo) | Katowice 2014"], listing.Stickers);
+    }
+
+    [Fact]
+    public void ParseListings_IconUrlAlreadyAbsolute_IsNotDoublePrefixed()
+    {
+        var json = $$"""
+            [{
+                "id": "1",
+                "price": 26000,
+                {{BaseItem}},
+                    "icon_url": "https://example.com/already-full.png"
+                }
+            }]
+            """;
+
+        var listing = Assert.Single(CSFloatClient.ParseListings(Parse(json)));
+        Assert.Equal("https://example.com/already-full.png", listing.IconUrl);
+    }
+
+    [Fact]
+    public void ParseListings_NoItemMetadata_LeavesNewFieldsNullOrEmpty()
+    {
+        var listing = Assert.Single(CSFloatClient.ParseListings(Parse($$"""
+            [{ "id": "1", "price": 26000, {{BaseItem}} } }]
+            """)));
+
+        Assert.Null(listing.PaintSeed);
+        Assert.Null(listing.InspectUrl);
+        Assert.Null(listing.IconUrl);
+        Assert.Empty(listing.Stickers);
+    }
+
+    [Fact]
     public void ParseListings_ZeroScmPrice_IsIgnored()
     {
         var json = $$"""

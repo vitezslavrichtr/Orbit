@@ -1,20 +1,19 @@
 # Discord Notifications
 
-Orbit can deliver real-time alerts to Discord: opportunities as they're found, pending purchase
-approvals, completed and failed purchases, and marketplace/API errors. Two independent delivery
-channels are available — use either one, or both:
+Orbit can deliver real-time alerts to Discord: opportunities as they're found, watchlist hits,
+pending purchase approvals (with interactive Approve/Reject buttons), completed and failed
+purchases, marketplace/API errors, daily summaries, and periodic heartbeats. Two independent
+delivery channels are available — use either one, or both:
 
-- **Webhook to a channel** — outgoing messages posted to a channel via a webhook URL.
-- **Bot direct message** — a Discord bot messages you personally, so alerts land in your DMs
-  instead of (or alongside) a channel.
+- **Webhook to a channel** — outgoing messages posted to a channel via a webhook URL. Simple,
+  one-way, no bot required.
+- **Bot direct messages** — a persistent Discord bot that runs for as long as Orbit is running.
+  It DMs you directly, lets you approve or reject pending purchases with a button tap, and
+  answers slash commands (`/status`, `/pause`, `/resume`, `/emergencystop`).
 
-> **Not an interactive bot.** Even with direct messages enabled, Orbit's Discord integration
-> never listens for slash commands, never reads messages, and never maintains a persistent
-> gateway connection — it only ever sends outbound messages via Discord's REST API. If you're
-> configuring a Discord Application in the Developer Portal for Orbit, the **Interactions
-> Endpoint URL** and **Linked Roles Verification URL** fields do not apply — leave them blank.
-> Those are only required for bots that respond to slash commands or verify server roles, which
-> Orbit does not do (see [Roadmap](roadmap.md) for a future interactive bot under consideration).
+The bot maintains a live gateway connection while Orbit is open — it reconnects automatically if
+Discord drops the connection, and any DM enqueued while briefly disconnected is delivered once the
+connection is back rather than being lost. It shuts down cleanly when Orbit closes.
 
 ## Setup: webhook (channel alerts)
 
@@ -27,20 +26,23 @@ channels are available — use either one, or both:
    seconds. The result of the test (success or the specific failure reason) is shown in the app.
 6. Click **Save Changes**.
 
-## Setup: bot direct messages
+## Setup: bot direct messages, buttons & slash commands
 
 Unlike the webhook, this requires a real Discord bot — the webhook API has no way to send a DM,
-only a channel message.
+receive a button click, or respond to a slash command.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), open your
    application (or create one) → **Bot** tab → **Add Bot** (if not already added).
 2. Under **Token**, click **Reset Token** and copy it. Treat this like a password — anyone with
-   it can act as the bot everywhere it's installed. No privileged **Gateway Intents** need to be
-   enabled; Orbit never opens a gateway connection.
-3. **Invite the bot to a server you're also in.** Discord only allows a bot to DM users it shares
-   a server with. Go to **OAuth2 → URL Generator**, check the **`bot`** scope only (no
-   permissions are required — Orbit only opens a DM channel, it never posts to the server itself),
-   copy the generated URL, open it, and add the bot to any server you're a member of.
+   it can act as the bot everywhere it's installed. No *privileged* Gateway Intents (Message
+   Content, Server Members, Presence) need to be enabled — Orbit's bot only uses the standard
+   Guilds and Direct Messages intents.
+3. **Invite the bot to a server you're also in**, with both the **`bot`** and
+   **`applications.commands`** OAuth2 scopes checked (the second is required for the slash
+   commands below to register and appear). No specific bot *permissions* are needed — go to
+   **OAuth2 → URL Generator**, check those two scopes, copy the generated URL, open it, and add
+   the bot to any server you're a member of. Discord only allows a bot to DM users it shares a
+   server with, and slash commands are available in any server the bot has joined.
 4. Get your **Discord User ID**: in Discord, enable **User Settings → Advanced → Developer
    Mode**, then right-click your own name/avatar → **Copy User ID**.
 5. In Orbit, open the **Profile** page → **Direct Message Alerts**.
@@ -49,24 +51,60 @@ only a channel message.
 7. Click **Test DM** — you should receive a direct message from the bot within a few seconds.
 8. Click **Save Changes**. The bot token is encrypted in the same local vault as your marketplace
    API keys; it is never stored in plain text and never leaves your machine except to authenticate
-   directly to Discord.
+   directly to Discord. Saving with **Enable Direct Message Alerts** on connects the bot
+   immediately — no restart of Orbit required. A status pill next to "Direct Message Alerts" on
+   the Profile page shows **Connected** / **Connecting…** / **Disconnected** at all times.
 
-Both channels are enabled immediately after saving — no restart required — and can be toggled off
-independently at any time.
+Both channels are enabled immediately after saving and can be toggled off independently at any
+time. Slash commands are registered globally with Discord the first time the bot connects, which
+can take up to an hour to propagate — if `/status` doesn't autocomplete in Discord right away,
+give it a little time.
 
-## Notification types
+## Slash commands
 
-| Event | Trigger |
+Available in any server the bot has joined. Every command checks that the invoking Discord user
+matches the **Discord User ID** saved on the Profile page and silently refuses anyone else —
+this is a personal trading bot, not a public one.
+
+| Command | Effect |
 |---|---|
-| **Opportunity Found** | A listing matches your active filters during a scan |
-| **Pending Purchase Approval** | A match cleared safety checks and is waiting for your approval (Confirmation mode) |
-| **Purchase Completed** | A purchase — real or simulated — finished successfully |
-| **Purchase Failed** | A purchase attempt was rejected or errored |
-| **API Errors** | A marketplace API call failed or returned a limitation Orbit couldn't resolve |
+| `/status` | Replies (visible only to you) with whether the scanner is running, trade/purchase mode, emergency-stop state, and today's scans/matches/purchases |
+| `/pause` | Stops the scan loop |
+| `/resume` | Starts the scan loop |
+| `/emergencystop` | Immediately halts scanning and purchasing — same effect as the in-app kill switch |
 
-To avoid flooding a channel or your DMs, opportunity and API-error alerts are rate-limited to at
-most one notification per 60 seconds per category. Discord's own rate limits are respected on
-both channels independently, with delivery retried once if a message is throttled.
+## Approve/Reject buttons
+
+When a purchase needs your confirmation (Live + Confirmation mode), the DM includes **Approve**
+and **Reject** buttons directly on the message:
+
+- Clicking either re-validates every safety rule at that moment — not just at the time the
+  opportunity was found — so a purchase can still be blocked (emergency stop, price cap, daily
+  spend cap) even after you approve it, with the reason shown in the reply and logged.
+- A purchase can only be actioned once: a second click, or a click after it was already handled
+  another way (e.g. from within Orbit itself), is a no-op that tells you it was already handled.
+- If nothing is clicked within the configurable timeout (**Approval requests expire after N
+  minutes**, default 15, set on the Profile page), the buttons deactivate on their own and the
+  request is logged as expired.
+- Every click — approve, reject, blocked, or expired — is written to the Activity Log.
+
+## Daily summaries & heartbeats
+
+Both optional, both off by default, both configured on the Profile page under **Automated
+Messages**:
+
+- **Daily summary** — a DM roughly once every 24 hours of bot uptime with that day's scan count,
+  opportunities found, purchases, success rate, and best trade.
+- **Heartbeat** — a short "Orbit is online" DM at a configurable interval (default 6 hours),
+  showing uptime and scans/matches/purchases since the last heartbeat — a low-effort way to
+  confirm the scanner hasn't silently died if you're away from the desktop app for a while.
+
+## Per-event notification settings
+
+The Profile page's **Notify me about** section lets you toggle each DM category independently —
+approval needed, purchase completed, purchase failed, watchlist hits, and API errors — on top of
+the master **Enable Direct Message Alerts** switch. The webhook channel is still governed by a
+single **Enable Discord Notifications** switch.
 
 ## Embed contents
 
@@ -74,35 +112,40 @@ Every notification — on both channels — is a Discord embed branded as **Orbi
 whichever of the following fields apply to the event:
 
 - Item name
-- Listed price
-- Estimated value
-- Profit percentage
-- Float (when available)
+- Listed price, estimated value, expected profit, profit percentage
+- Float, pattern (paint seed), and sticker names — whenever the marketplace provides them
 - Marketplace
+- A thumbnail image and a direct link to the listing, when available
+- An in-game inspect link, when available
 - Timestamp
-- A direct link to the listing (when the marketplace supports it)
 
-Embeds are color-coded: green for opportunities and completed purchases, orange for pending
-approvals, red for failures and errors.
+Embeds are color-coded: green for opportunities and completed purchases, blue for watchlist hits
+and status, orange for pending approvals, red for failures and errors.
+
+To avoid flooding a channel or your DMs, opportunity and API-error alerts are rate-limited to at
+most one notification per 60 seconds per category. Discord's own rate limits are respected on
+both channels, with delivery retried if a message is throttled; DMs enqueued while the bot is
+briefly disconnected are delivered once it reconnects rather than being dropped.
 
 ## Developer Portal listing copy
 
 The following can be used to fill out your Discord Application's listing in the Developer Portal:
 
 **Short Description**
-> Real-time CS2 marketplace alerts — opportunities, purchase approvals, and trade outcomes,
-> delivered to your Discord channel or DMs.
+> Real-time CS2 marketplace alerts and controls — opportunities, purchase approvals, and trade
+> outcomes, delivered to your Discord channel or DMs.
 
 **Long Description**
 > Orbit Notifications delivers real-time trading alerts from the Orbit desktop application to
 > Discord — as a channel webhook, a direct message, or both. Get notified the moment a profitable
-> CS2 marketplace opportunity is found, when a purchase needs your approval, and when a trade
-> completes or fails — with item details, pricing, and profit estimates included in every alert.
-> No slash commands, no message reading, no server data access.
+> CS2 marketplace opportunity is found, approve or reject a pending purchase with a button tap
+> right from Discord, check scanner status and pause/resume/emergency-stop it with slash commands,
+> and get daily summaries and heartbeat check-ins. This bot only ever messages the single Discord
+> user configured in Orbit — it does not read server messages or access other members' data.
 
 **About Me**
 > Orbit is a desktop application for monitoring CS2 item marketplaces and surfacing trading
-> opportunities. This application powers Orbit's optional Discord notification integration.
+> opportunities. This application powers Orbit's Discord notification and control integration.
 
 **Tags** (max 5)
 > CS2, Marketplace, Alerts, Notifications, Automation
@@ -118,11 +161,20 @@ URL). Review both documents and replace the placeholder contact addresses before
 - **Test Webhook fails immediately** — confirm the URL was copied in full and starts with
   `https://discord.com/api/webhooks/...`.
 - **Test DM fails with "the bot can't message this user"** — the bot isn't in a server with you
-  yet; complete step 3 of the DM setup above.
+  yet; complete step 3 of the bot setup above.
 - **Test DM fails with "the bot token is invalid"** — the token was reset or copied incorrectly;
   get a fresh one from the Bot tab and re-enter it.
-- **No messages arrive but the test succeeded** — check that the relevant toggle
-  (**Enable Discord Notifications** or **Enable Direct Message Alerts**) is still on and that the
-  event actually occurred (check the Activity Log).
+- **Status pill stuck on "Connecting…"** — check your internet connection and that the token is
+  correct; Discord.Net retries automatically, so this should resolve itself once the underlying
+  issue is fixed.
+- **Slash commands don't appear in Discord** — first-time global command registration can take
+  up to an hour to propagate; also confirm the bot was invited with the `applications.commands`
+  scope (step 3 above).
+- **A slash command silently does nothing** — commands only respond to the Discord user whose ID
+  matches **Your Discord User ID** on the Profile page; anyone else gets an ephemeral "not
+  authorized" reply.
+- **No messages arrive but the test succeeded** — check that the relevant toggle and per-event
+  checkbox on the Profile page are still on, and that the event actually occurred (check the
+  Activity Log).
 - **Messages stopped after working previously** — a webhook may have been deleted, a channel
   removed, or a bot token reset elsewhere; regenerate and update it on the Profile page.

@@ -27,6 +27,10 @@ public partial class DashboardViewModel : ObservableObject
     /// shell handles the actual navigation since this VM has no notion of other pages.</summary>
     public event EventHandler? ApiKeySetupRequested;
 
+    /// <summary>Raised when the user clicks the currency label — same "shell handles
+    /// navigation" pattern as above, routing to Settings where DisplayCurrency lives.</summary>
+    public event EventHandler? CurrencySettingsRequested;
+
     private const int MaxVisibleListings = 5;
 
     public ObservableCollection<ListingRowViewModel> RecentListings { get; } = [];
@@ -40,6 +44,10 @@ public partial class DashboardViewModel : ObservableObject
     /// all — slots have real listings. Pending-approval cards occupy slots too.</summary>
     public IEnumerable<int> EmptyPlaceholders =>
         Enumerable.Range(0, Math.Max(0, MaxVisibleListings - RecentListings.Count - PendingApprovals.Count));
+
+    /// <summary>True while the feed has nothing real to show yet — drives the "start scanning to
+    /// see live listings here" placeholder instead of just a wall of empty gray boxes.</summary>
+    public bool HasNoListings => RecentListings.Count == 0 && PendingApprovals.Count == 0;
 
     [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private string _statusText = "Ready To Scan Markets";
@@ -106,6 +114,9 @@ public partial class DashboardViewModel : ObservableObject
     [RelayCommand]
     private void GoToApiSetup() => ApiKeySetupRequested?.Invoke(this, EventArgs.Empty);
 
+    [RelayCommand]
+    private void GoToCurrencySettings() => CurrencySettingsRequested?.Invoke(this, EventArgs.Empty);
+
     private async Task RefreshPendingApprovalsAsync()
     {
         var pending = await _purchaseRepository.GetPendingConfirmationAsync();
@@ -114,6 +125,7 @@ public partial class DashboardViewModel : ObservableObject
             PendingApprovals.Clear();
             foreach (var p in pending) PendingApprovals.Add(new PendingPurchaseDisplay(p));
             OnPropertyChanged(nameof(EmptyPlaceholders));
+            OnPropertyChanged(nameof(HasNoListings));
         });
     }
 
@@ -189,6 +201,7 @@ public partial class DashboardViewModel : ObservableObject
                 RecentListings.RemoveAt(RecentListings.Count - 1);
             }
             OnPropertyChanged(nameof(EmptyPlaceholders));
+            OnPropertyChanged(nameof(HasNoListings));
 
             if (_sessionBestPercent is null || e.Profit.ProfitPercent > _sessionBestPercent)
             {
