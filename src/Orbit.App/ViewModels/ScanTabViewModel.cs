@@ -65,13 +65,13 @@ public partial class ScanTabViewModel : ObservableObject
         try
         {
             var payload = new ExportedSettings(
-                _settingsService.ScanSettings,
+                StripSecrets(_settingsService.ScanSettings),
                 _settingsService.SafetySettings,
                 _settingsService.FilterCriteria,
                 await _settingsService.GetFilterPresetsAsync());
             await File.WriteAllTextAsync(dialog.FileName,
                 JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
-            SaveStatus = "Settings exported (API keys are never included).";
+            SaveStatus = "Settings exported (API keys and Discord webhook are never included).";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -133,12 +133,37 @@ public partial class ScanTabViewModel : ObservableObject
             DesktopNotifications = DesktopNotifications,
             SoundAlerts = SoundAlerts,
             NotifyOnMatch = NotifyOnMatch,
-            // Discord settings are owned by the Profile page — carry them through unchanged.
+            // Discord settings are owned by the Profile page — carry ALL of them through unchanged.
+            // (Previously only two of the four were copied, so saving this tab silently reset the
+            // bot DM toggle and user id.)
             DiscordNotificationsEnabled = _settingsService.ScanSettings.DiscordNotificationsEnabled,
             DiscordWebhookUrl = _settingsService.ScanSettings.DiscordWebhookUrl,
+            DiscordDmEnabled = _settingsService.ScanSettings.DiscordDmEnabled,
+            DiscordUserId = _settingsService.ScanSettings.DiscordUserId,
         };
 
         await _settingsService.SaveScanSettingsAsync(settings);
         SaveStatus = "Saved.";
     }
+
+    /// <summary>
+    /// Copy of the scan settings with the Discord webhook URL (a bearer credential — anyone
+    /// holding it can post to or delete the channel) and user id blanked, so a shared settings
+    /// backup keeps the "no secrets in the export" promise the UI makes.
+    /// </summary>
+    private static ScanSettings StripSecrets(ScanSettings s) => new()
+    {
+        ScanInterval = s.ScanInterval,
+        MaxPurchasesPerScan = s.MaxPurchasesPerScan,
+        MaxPurchasesPerDay = s.MaxPurchasesPerDay,
+        DisplayCurrency = s.DisplayCurrency,
+        SalesHistoryWindowDays = s.SalesHistoryWindowDays,
+        DesktopNotifications = s.DesktopNotifications,
+        SoundAlerts = s.SoundAlerts,
+        NotifyOnMatch = s.NotifyOnMatch,
+        DiscordNotificationsEnabled = s.DiscordNotificationsEnabled,
+        DiscordWebhookUrl = "",
+        DiscordDmEnabled = s.DiscordDmEnabled,
+        DiscordUserId = "",
+    };
 }

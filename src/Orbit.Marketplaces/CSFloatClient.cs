@@ -39,7 +39,7 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
                 {
                     Marketplace = Marketplace.CSFloat,
                     Capability = "GetActiveListings",
-                    Reason = "CSFloat requires an authenticated API key to browse listings. Add one in Settings > API Credentials.",
+                    Reason = "CSFloat requires an authenticated API key to browse listings. Add one on the API page (the plug icon in the left rail).",
                 });
             }
 
@@ -121,7 +121,7 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
             {
                 Marketplace = Marketplace.CSFloat,
                 Capability = "BuyNow",
-                Reason = "No CSFloat API key configured. Add one in Settings > API Credentials.",
+                Reason = "No CSFloat API key configured. Add one on the API page (the plug icon in the left rail).",
             });
         }
 
@@ -134,7 +134,9 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
             ApplyAuth(request);
             request.Content = JsonContent.Create(new
             {
-                total_price = (long)(expectedTotalPrice * 100),
+                // Round, don't truncate: (long)(20.999m * 100) would send 2099 (=$20.99) and
+                // underpay the listing. AwayFromZero matches how prices are shown elsewhere.
+                total_price = (long)Math.Round(expectedTotalPrice * 100m, MidpointRounding.AwayFromZero),
                 contract_ids = new[] { listingId },
             });
 
@@ -382,12 +384,20 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
         };
     }
 
-    private static string StripDecorations(string marketHashName, bool statTrak, bool souvenir, SkinWear wear)
+    internal static string StripDecorations(string marketHashName, bool statTrak, bool souvenir, SkinWear wear)
     {
         var name = marketHashName;
         if (statTrak) name = name.Replace("StatTrak™ ", "", StringComparison.OrdinalIgnoreCase);
         if (souvenir) name = name.Replace("Souvenir ", "", StringComparison.OrdinalIgnoreCase);
-        var parenIndex = name.IndexOf(" (", StringComparison.Ordinal);
-        return parenIndex > 0 ? name[..parenIndex] : name;
+
+        // Only strip a *trailing* wear parenthetical, and only when a wear was actually parsed.
+        // Items with no wear band (stickers, cases, agents, charms, music kits) or whose
+        // parenthetical is part of the real name — "Sticker | Crown (Foil)", "(Holo)" — must keep
+        // it. The old code cut at the FIRST " (", turning "Sticker | Crown (Foil)" into
+        // "Sticker | Crown" and pricing the listing against the wrong (often 10x off) item.
+        // Keeping the suffix also makes StripDecorations the exact inverse of MarketHashName.Build.
+        if (wear == SkinWear.NoWear) return name;
+        var parenIndex = name.LastIndexOf(" (", StringComparison.Ordinal);
+        return parenIndex > 0 && name.EndsWith(")", StringComparison.Ordinal) ? name[..parenIndex] : name;
     }
 }

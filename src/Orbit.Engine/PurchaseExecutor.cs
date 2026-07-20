@@ -80,8 +80,12 @@ public sealed class PurchaseExecutor(
 
         if (safety.EmergencyStop)
         {
+            const string reason = "emergency stop is active";
             await activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
-                $"Approval of {entity.SkinName} blocked: emergency stop is active.", ct);
+                $"Approval of {entity.SkinName} blocked: {reason}.", ct);
+            // Raise with a reason (normal "needs approval" emissions carry none) so the UI can
+            // show why the Approve click didn't buy, instead of appearing to do nothing.
+            PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity, reason));
             return entity;
         }
 
@@ -109,8 +113,10 @@ public sealed class PurchaseExecutor(
 
         if (blockers.Count > 0)
         {
+            var reason = string.Join("; ", blockers);
             await activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
-                $"Approval of {entity.SkinName} blocked: {string.Join("; ", blockers)}.", ct);
+                $"Approval of {entity.SkinName} blocked: {reason}.", ct);
+            PurchaseOccurred?.Invoke(this, new PurchaseEventArgs(entity, reason));
             return entity;
         }
 
@@ -130,6 +136,22 @@ public sealed class PurchaseExecutor(
 
     private async Task<PurchaseEntity> ExecuteLivePurchaseAsync(PurchaseEntity entity, CancellationToken ct)
     {
+        // Claim the purchase atomically before spending any money: only the caller that flips
+        // PendingConfirmation -> Executing proceeds to the real buy. A second concurrent approval,
+        // or a re-approval of a row a crash left mid-flight, flips zero rows and is refused here —
+        // this is what prevents buying the same listing twice.
+        if (!await purchaseRepository.TryTransitionStatusAsync(
+                entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing, ct))
+        {
+            await activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
+                $"Purchase of {entity.SkinName} is already in progress or completed — not buying it again.", ct);
+            var current = await purchaseRepository.GetByIdAsync(entity.Id, ct);
+            if (current is not null) return current;
+            entity.Status = PurchaseStatus.Executing;
+            return entity;
+        }
+        entity.Status = PurchaseStatus.Executing;
+
         var result = await csFloatClient.BuyNowAsync(entity.ListingId, entity.PurchasePrice, ct);
 
         switch (result)

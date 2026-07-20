@@ -33,7 +33,7 @@ public sealed class SkinportClient(HttpClient httpClient, Func<string?> credenti
                 {
                     Marketplace = Marketplace.Skinport,
                     Capability = "GetReferencePrice",
-                    Reason = "No Skinport API credentials configured. Add them in Settings > API Credentials.",
+                    Reason = "No Skinport API credentials configured. Add them on the API page (the plug icon in the left rail).",
                 });
             }
 

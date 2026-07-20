@@ -25,7 +25,7 @@ public sealed class WaxpeerClient(HttpClient httpClient, Func<string?> credentia
             {
                 Marketplace = Marketplace.Waxpeer,
                 Capability = "GetReferencePrice",
-                Reason = "No Waxpeer API key configured. Add one in Settings > API Credentials.",
+                Reason = "No Waxpeer API key configured. Add one on the API page (the plug icon in the left rail).",
             });
         }
 

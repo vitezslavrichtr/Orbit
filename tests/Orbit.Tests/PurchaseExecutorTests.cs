@@ -209,4 +209,47 @@ public sealed class PurchaseExecutorTests : IDisposable
         await _executor.ConfirmPendingAsync(entity.Id);
         Assert.Equal(1, _client.BuyNowCalls);
     }
+
+    [Fact]
+    public async Task TryTransition_OnlyTheFirstCallSucceeds()
+    {
+        var entity = await SeedPendingLivePurchaseAsync();
+
+        var first = await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+        var second = await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+
+        Assert.True(first);
+        Assert.False(second); // the compare-and-swap only fires once — the double-spend guard
+        var reloaded = await _purchases.GetByIdAsync(entity.Id);
+        Assert.Equal(PurchaseStatus.Executing, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_RowLeftExecutingByCrash_IsNotReapprovedIntoASecondBuy()
+    {
+        // Simulate a purchase the process claimed but crashed before recording the outcome.
+        var entity = await SeedPendingLivePurchaseAsync();
+        await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+        await SetSafetyAsync(maxPurchasePrice: 50m, maxDailySpend: 100m);
+
+        await _executor.ConfirmPendingAsync(entity.Id);
+
+        Assert.Equal(0, _client.BuyNowCalls); // an in-flight/crashed row must never be re-bought
+        Assert.Contains(await _purchases.GetExecutingAsync(), p => p.Id == entity.Id);
+    }
+
+    [Fact]
+    public async Task ExecutingPurchases_CountAsInFlight_ForDedupAndDailyCount()
+    {
+        var entity = await SeedPendingLivePurchaseAsync(assetId: "a-exec");
+        await _purchases.TryTransitionStatusAsync(
+            entity.Id, PurchaseStatus.PendingConfirmation, PurchaseStatus.Executing);
+
+        // An Executing asset must still count as "already taken" so a scan doesn't buy it again.
+        Assert.Contains("a-exec", await _purchases.GetPurchasedOrPendingAssetIdsAsync());
+        Assert.Equal(1, await _purchases.GetPurchaseCountTodayAsync(TradeMode.Live));
+    }
 }

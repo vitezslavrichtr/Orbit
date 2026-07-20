@@ -71,6 +71,18 @@ public partial class App : Application
         await Services.GetRequiredService<ScanSnapshotRepository>().PruneOlderThanAsync(TimeSpan.FromDays(30));
         await Services.GetRequiredService<ActivityLogRepository>().PruneOlderThanAsync(TimeSpan.FromDays(30));
 
+        // A purchase left in Executing means the process died between claiming it and recording
+        // the outcome — we don't know if the money left the account. Surface it for manual
+        // reconciliation instead of silently dropping it or (worse) re-buying it.
+        var purchases = Services.GetRequiredService<PurchaseRepository>();
+        var activity = Services.GetRequiredService<ActivityLogRepository>();
+        foreach (var stuck in await purchases.GetExecutingAsync())
+        {
+            await activity.LogAsync(Orbit.Core.ActivityEventType.PurchaseApprovalBlocked,
+                $"Purchase of {stuck.SkinName} ({stuck.PurchasePrice:0.00}) was interrupted mid-buy — " +
+                "check your CSFloat account to confirm whether it went through before retrying.");
+        }
+
         var settings = Services.GetRequiredService<AppSettingsService>();
         await settings.LoadAsync();
 

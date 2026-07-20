@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Orbit.Core;
 using Orbit.Marketplaces;
 
@@ -7,6 +9,39 @@ namespace Orbit.Tests;
 public class CSFloatParsingTests
 {
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+
+    /// <summary>Captures the outgoing request body and returns a canned success response.</summary>
+    private sealed class CapturingHandler : HttpMessageHandler
+    {
+        public string? CapturedBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            CapturedBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"id":"order-1"}"""),
+            };
+        }
+    }
+
+    [Theory]
+    [InlineData(20.00, 2000)]
+    [InlineData(20.999, 2100)]   // old truncation sent 2099 ($20.99) and underpaid
+    [InlineData(12.345, 1235)]   // rounds away from zero, not down
+    public async Task BuyNowAsync_ConvertsPriceToCents_ByRoundingNotTruncating(decimal price, long expectedCents)
+    {
+        using var handler = new CapturingHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://csfloat.com/api/") };
+        var client = new CSFloatClient(http, () => "test-key", NullLogger<CSFloatClient>.Instance);
+
+        await client.BuyNowAsync("listing-1", price);
+
+        Assert.NotNull(handler.CapturedBody);
+        using var doc = JsonDocument.Parse(handler.CapturedBody!);
+        Assert.Equal(expectedCents, doc.RootElement.GetProperty("total_price").GetInt64());
+        Assert.Equal("listing-1", doc.RootElement.GetProperty("contract_ids")[0].GetString());
+    }
 
     private const string BaseItem = """
         "item": {
@@ -155,6 +190,38 @@ public class CSFloatParsingTests
             """;
 
         Assert.Empty(CSFloatClient.ParseRecentSales(Parse(json)));
+    }
+
+    [Theory]
+    [InlineData("AK-47 | Redline (Field-Tested)")]
+    [InlineData("StatTrak™ AK-47 | Redline (Minimal Wear)")]
+    [InlineData("Souvenir AWP | Dragon Lore (Factory New)")]
+    [InlineData("★ Karambit | Doppler (Factory New)")]
+    [InlineData("Sticker | Crown (Foil)")]          // non-wear parenthetical is part of the name
+    [InlineData("Sealed Graffiti | X (Tiger Orange)")]
+    [InlineData("Sir Bloody Miami Darryl | The Professionals")] // agent, no parenthetical
+    [InlineData("Berlin 2019 Legends Holo/Foil")]   // no parenthetical at all
+    public void StripDecorations_RoundTripsWithMarketHashNameBuild(string marketHashName)
+    {
+        var wear = MarketHashName.ParseWear(marketHashName);
+        var statTrak = marketHashName.Contains("StatTrak", StringComparison.OrdinalIgnoreCase);
+        var souvenir = marketHashName.Contains("Souvenir", StringComparison.OrdinalIgnoreCase);
+
+        var skinName = CSFloatClient.StripDecorations(marketHashName, statTrak, souvenir, wear);
+        var rebuilt = MarketHashName.Build(skinName, wear, statTrak, souvenir);
+
+        Assert.Equal(marketHashName, rebuilt);
+    }
+
+    [Fact]
+    public void StripDecorations_FoilSticker_KeepsFoilInsteadOfPricingWrongItem()
+    {
+        // Regression: the old code cut at the first " (", turning this into "Sticker | Crown"
+        // and fetching sales for the (far cheaper) paper sticker.
+        var name = "Sticker | Crown (Foil)";
+        var stripped = CSFloatClient.StripDecorations(name, statTrak: false, souvenir: false,
+            wear: MarketHashName.ParseWear(name));
+        Assert.Equal("Sticker | Crown (Foil)", stripped);
     }
 
     [Fact]

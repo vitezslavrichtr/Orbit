@@ -98,6 +98,24 @@ public sealed class BoolToVisibilityConverter : IValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>Maps a numeric value to a semantic brush: green when positive, red when negative,
+/// muted at zero. Used for profit/change figures so a loss never renders in success-green.</summary>
+public sealed class SignToBrushConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object parameter, CultureInfo culture)
+    {
+        decimal number;
+        try { number = value is null ? 0m : System.Convert.ToDecimal(value, CultureInfo.InvariantCulture); }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { number = 0m; }
+
+        var key = number > 0 ? "SuccessGreenBrush" : number < 0 ? "DangerRedBrush" : "TextMutedBrush";
+        return Application.Current.TryFindResource(key);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 public sealed class RangeEqualityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object parameter, CultureInfo culture) =>

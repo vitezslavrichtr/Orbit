@@ -37,7 +37,13 @@ public enum PurchaseStatus
     PendingConfirmation,
     Filled,
     Rejected,
-    Failed
+    Failed,
+    // Appended last (stored as an int in PurchaseEntity.Status, so existing rows keep meaning):
+    // a purchase that has been atomically claimed for a real buy but whose outcome isn't known
+    // yet. Guards against double-spend — a row in this state is NOT re-approvable. If the process
+    // dies mid-buy it stays Executing and is surfaced at startup for manual reconciliation rather
+    // than silently re-bought.
+    Executing
 }
 
 public enum ActivityEventType

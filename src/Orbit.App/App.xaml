@@ -21,6 +21,7 @@
             <conv:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
             <conv:ResourceKeyToBrushConverter x:Key="ResourceKeyToBrushConverter" />
             <conv:ConnectedStatusBrushConverter x:Key="ConnectedStatusBrushConverter" />
+            <conv:SignToBrushConverter x:Key="SignToBrushConverter" />
 
             <Style TargetType="Window">
                 <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />

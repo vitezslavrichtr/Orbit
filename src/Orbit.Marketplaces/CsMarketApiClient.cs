@@ -29,7 +29,7 @@ public sealed class CsMarketApiClient(HttpClient httpClient, Func<string?> crede
             {
                 Marketplace = Marketplace.CsMarketApi,
                 Capability = "GetReferencePrice",
-                Reason = "No CSMarketAPI key configured. Add one in Settings > API Credentials.",
+                Reason = "No CSMarketAPI key configured. Add one on the API page (the plug icon in the left rail).",
             });
         }
 

@@ -59,6 +59,9 @@ public sealed class NotificationCoordinator : IDisposable
             if (args.Button == System.Windows.Forms.MouseButtons.Left) OpenRequested?.Invoke(this, EventArgs.Empty);
             else if (args.Button == System.Windows.Forms.MouseButtons.Right) ShowTrayMenu();
         };
+        // Clicking the toast itself (e.g. "open Orbit to approve") should restore the window —
+        // otherwise the user has to go hunt for the tray icon after being told to open Orbit.
+        _trayIcon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
 
         engine.ListingEvaluated += OnListingEvaluated;
         engine.PurchaseOccurred += OnPurchaseOccurred;
@@ -104,6 +107,12 @@ public sealed class NotificationCoordinator : IDisposable
 
         switch (p.Status)
         {
+            case PurchaseStatus.PendingConfirmation when e.Reason is { } blockReason:
+                // A blocked approval (over a cap, emergency stop) — tell the user why the Approve
+                // click didn't buy instead of leaving it looking like a dead button.
+                ShowToast("Approval blocked", $"{p.SkinName}: {blockReason}", playSound: true);
+                break;
+
             case PurchaseStatus.PendingConfirmation:
                 ShowToast("Approval needed",
                     $"{p.SkinName} for {p.PurchasePrice:0.00} — open Orbit to approve", playSound: true);

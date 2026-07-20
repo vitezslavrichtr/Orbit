@@ -259,7 +259,14 @@ public sealed class DiscordNotificationService(
     };
 
     private static bool IsValidWebhookUrl(string url) =>
-        !string.IsNullOrWhiteSpace(url) && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        // Must be an actual Discord webhook, not just any https URL — otherwise a mistyped or
+        // maliciously-imported URL would send item names, prices, and profit margins to an
+        // arbitrary host. Matches https://discord.com|discordapp.com/api/webhooks/...
+        !string.IsNullOrWhiteSpace(url)
+        && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host is "discord.com" or "discordapp.com" or "canary.discord.com" or "ptb.discord.com"
+        && uri.AbsolutePath.StartsWith("/api/webhooks/", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsValidUserId(string userId) =>
         !string.IsNullOrWhiteSpace(userId) && userId.Length is >= 15 and <= 25 && userId.All(char.IsDigit);

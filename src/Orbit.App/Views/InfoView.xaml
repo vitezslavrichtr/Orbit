@@ -11,9 +11,9 @@
                     <TextBlock Text="Changelog" Style="{StaticResource KickerStyle}" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
                         <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Top" Margin="0,0,10,0">
-                            <TextBlock Text="v0.1.0" FontSize="{StaticResource FontSizeLabel}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
+                            <TextBlock x:Name="VersionLabel" FontSize="{StaticResource FontSizeLabel}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
                         </Border>
-                        <TextBlock Text="Initial build — dashboard, Simulation mode, CSFloat + PriceEmpire scanning, safety guardrails."
+                        <TextBlock Text="Float-matched recent-sales pricing across CSFloat, PriceEmpire, Waxpeer, Skinport &amp; CSMarketAPI; Discord alerts; Simulation &amp; Live modes with safety guardrails."
                                    TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" />
                     </StackPanel>
                 </StackPanel>
@@ -34,7 +34,9 @@
                 <StackPanel>
                     <TextBlock Text="Data Sources" Style="{StaticResource KickerStyle}" />
                     <TextBlock TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" Foreground="{StaticResource TextMutedBrush}">
-                        Prices: PriceEmpire (reference/median pricing). Listings &amp; purchases: CSFloat, via its
+                        Pricing: float-matched recent sales from CSFloat (primary), blended with the current
+                        median across PriceEmpire, Waxpeer, Skinport and CSMarketAPI (when their keys are set),
+                        falling back to CSFloat's own reference price. Listings &amp; purchases: CSFloat, via its
                         official public API only — no captcha bypass, no rate-limit workaround.
                     </TextBlock>
                 </StackPanel>

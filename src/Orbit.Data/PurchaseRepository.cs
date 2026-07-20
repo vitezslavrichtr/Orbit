@@ -25,13 +25,37 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Atomically flips a purchase from <paramref name="expected"/> to <paramref name="next"/>,
+    /// returning true only for the caller that actually made the change. Implemented as a single
+    /// UPDATE ... WHERE Status = expected so two concurrent approvals (or a re-approval of a row
+    /// already claimed) can't both pass a check-then-act guard and both reach the buy endpoint.
+    /// </summary>
+    public async Task<bool> TryTransitionStatusAsync(
+        int purchaseId, PurchaseStatus expected, PurchaseStatus next, CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var rows = await db.Purchases
+            .Where(p => p.Id == purchaseId && p.Status == expected)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, next), ct);
+        return rows == 1;
+    }
+
+    /// <summary>Purchases left mid-flight by a crash (claimed for a buy, outcome unknown).</summary>
+    public async Task<List<PurchaseEntity>> GetExecutingAsync(CancellationToken ct = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        return await db.Purchases.Where(p => p.Status == PurchaseStatus.Executing).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlySet<string>> GetPurchasedOrPendingAssetIdsAsync(CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
         var ids = await db.Purchases
             .Where(p => p.Status == PurchaseStatus.Filled
                         || p.Status == PurchaseStatus.SimulatedFilled
-                        || p.Status == PurchaseStatus.PendingConfirmation)
+                        || p.Status == PurchaseStatus.PendingConfirmation
+                        || p.Status == PurchaseStatus.Executing)
             .Select(p => p.AssetId)
             .ToListAsync(ct);
         return ids.ToHashSet();
@@ -60,7 +84,8 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
             .Where(p => p.TradeMode == tradeMode
                         && (p.Status == PurchaseStatus.Filled
                             || p.Status == PurchaseStatus.SimulatedFilled
-                            || p.Status == PurchaseStatus.PendingConfirmation)
+                            || p.Status == PurchaseStatus.PendingConfirmation
+                            || p.Status == PurchaseStatus.Executing)
                         && p.CreatedAtUtc >= todayStartUtc)
             .CountAsync(ct);
     }

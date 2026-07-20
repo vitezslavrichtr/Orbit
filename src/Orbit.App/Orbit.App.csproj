@@ -43,6 +43,10 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>Orbit</AssemblyName>
     <RootNamespace>Orbit.App</RootNamespace>
+    <!-- Single source of truth for the app version. The Info page reads this off the assembly
+         at runtime so the two can never drift (they used to: a hardcoded "v0.1.0" in XAML vs a
+         default 1.0.0.0 assembly). -->
+    <Version>0.2.0</Version>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

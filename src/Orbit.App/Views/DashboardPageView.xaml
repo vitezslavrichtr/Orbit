@@ -64,7 +64,8 @@
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <TextBlock Text="{Binding PriceLabel}" FontSize="24.62" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Right" />
                         <TextBlock Text="{Binding ProfitPercentLabel}" FontSize="17.68" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                   HorizontalAlignment="Right" Foreground="{StaticResource SuccessGreenBrush}" />
+                                   HorizontalAlignment="Right"
+                                   Foreground="{Binding Profit.ProfitPercent, Converter={StaticResource SignToBrushConverter}}" />
                     </StackPanel>
                 </Grid>
             </Button>
@@ -88,7 +89,7 @@
         <!-- Recent listings live feed: pending approvals pinned on top, then real cards, then
              empty placeholders fill any remaining slots so the feed always shows a full column. -->
         <Grid Grid.Column="0">
-            <ScrollViewer VerticalScrollBarVisibility="Disabled">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <ItemsControl ItemsSource="{Binding PendingApprovals}">
                         <ItemsControl.ItemTemplate>
@@ -175,7 +176,7 @@
                     <StackPanel Grid.Row="1" Margin="0,10,0,0">
                         <TextBlock Text="{Binding PeriodValueLabel}" FontSize="{StaticResource FontSizeDisplay}" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" HorizontalAlignment="Center" />
                         <TextBlock Text="{Binding PeriodChangeLabel}" FontSize="20" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                   Foreground="{StaticResource SuccessGreenBrush}" HorizontalAlignment="Right" />
+                                   Foreground="{Binding PeriodChangePercent, Converter={StaticResource SignToBrushConverter}}" HorizontalAlignment="Right" />
                     </StackPanel>
 
                     <Grid Grid.Row="2">
