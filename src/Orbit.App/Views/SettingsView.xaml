@@ -212,6 +212,78 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Watchlist: favorite skins with optional price/float/profit thresholds. Get a
+                     desktop + Discord alert when a scanned listing matches — applies immediately,
+                     same as Blacklist above. -->
+                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Watchlist" Style="{StaticResource KickerStyle}" />
+                        <TextBlock Text="Get alerted when a listing matches a watched skin and thresholds (applies immediately)."
+                                   FontSize="{StaticResource FontSizeCaption}" Foreground="{StaticResource TextMutedBrush}"
+                                   TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="SKIN NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding WatchSkinNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding WatchMaxPriceInput, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="MAX FLOAT" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding WatchMaxFloatInput, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Text="MIN PROFIT %" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding WatchMinProfitInput, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Button Content="Add to watchlist" Style="{StaticResource GhostButtonStyle}" Command="{Binding AddWatchCommand}" />
+                            <TextBlock Text="{Binding WatchAddError}" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="{StaticResource FontSizeCaption}"
+                                       Foreground="{StaticResource DangerRedBrush}"
+                                       Visibility="{Binding WatchAddError, Converter={StaticResource EmptyToCollapsedConverter}}" />
+                        </StackPanel>
+
+                        <ItemsControl ItemsSource="{Binding WatchlistEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:WatchlistRow">
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="{Binding SkinName}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding ThresholdsLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,2,0,0" />
+                                            <TextBlock Text="{Binding LastAlertedLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Margin="0,0,8,0" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                                Content="{Binding Enabled, Converter={StaticResource EnabledPausedConverter}}"
+                                                Command="{Binding DataContext.ToggleWatchEnabledCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding Id}" />
+                                        <Button Grid.Column="2" Content="Remove" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                                Command="{Binding DataContext.DeleteWatchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding Id}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Nothing on your watchlist yet." Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                   Visibility="{Binding WatchlistEntries.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
+                    </StackPanel>
+                </Border>
+
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
