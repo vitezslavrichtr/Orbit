@@ -81,6 +81,15 @@ public sealed class DiscordBotService : IAsyncDisposable
         _client.Connected += OnConnectedAsync;
         _client.Disconnected += OnDisconnectedAsync;
         _client.InteractionCreated += OnInteractionCreatedAsync;
+
+        // Discord.Net.Interactions does NOT throw when a command handler faults — it catches
+        // that internally and reports it through this event instead, with IResult.IsSuccess
+        // false. The try/catch around ExecuteCommandAsync in OnInteractionCreatedAsync only
+        // catches failures BEFORE a module method even starts running (e.g. module construction);
+        // a throw from inside /status, /pause, etc. would only ever surface here. Without this
+        // subscription, that case was a pure black box — Discord just shows the user "The
+        // application did not respond" with zero trace of why anywhere in Orbit.
+        _interactions.SlashCommandExecuted += OnSlashCommandExecutedAsync;
     }
 
     /// <summary>No-ops if no bot token is configured yet — the bot is entirely optional, and a
@@ -373,7 +382,18 @@ public sealed class DiscordBotService : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Discord interaction handling failed");
+            await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+                $"Discord interaction dispatch failed before the command could run: {ex.Message}");
         }
+    }
+
+    private async Task OnSlashCommandExecutedAsync(SlashCommandInfo command, IInteractionContext context, IResult result)
+    {
+        if (result.IsSuccess) return;
+
+        _logger.LogWarning("Discord slash command /{Command} failed: {Error} — {Reason}", command.Name, result.Error, result.ErrorReason);
+        await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+            $"Discord slash command /{command.Name} failed ({result.Error}): {result.ErrorReason}");
     }
 
     private Task OnClientLogAsync(LogMessage message)
