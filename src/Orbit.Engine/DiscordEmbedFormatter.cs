@@ -33,17 +33,17 @@ public static class DiscordEmbedFormatter
 
     public static EmbedContent ForOpportunity(Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
-        var fields = new List<EmbedField> { new("Item", listing.SkinName, false) };
+        var fields = new List<EmbedField> { new("📦 Item", listing.SkinName, false) };
         AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
         AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers);
 
-        return new EmbedContent(TitleWithEmoji("Opportunity Found", marketplaceEmojiTag), ColorGreen, null, fields,
+        return new EmbedContent(TitleWithEmoji("Opportunity Found", marketplaceEmojiTag), ColorBlue, null, fields,
             listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow, listing.InspectUrl);
     }
 
     public static EmbedContent ForWatchlist(string watchLabel, Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
-        var fields = new List<EmbedField> { new("Watch", watchLabel, false), new("Item", listing.SkinName, false) };
+        var fields = new List<EmbedField> { new("👀 Watch", watchLabel, false), new("📦 Item", listing.SkinName, false) };
         AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
         AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers);
 
@@ -53,7 +53,7 @@ public static class DiscordEmbedFormatter
 
     public static EmbedContent ForPurchase(string title, int color, PurchaseEntity purchase, string currencySymbol, string? reason = null)
     {
-        var fields = new List<EmbedField> { new("Item", purchase.SkinName, false) };
+        var fields = new List<EmbedField> { new("📦 Item", purchase.SkinName, false) };
         AppendPriceFields(fields, currencySymbol, purchase.PurchasePrice, purchase.EstimatedSellPrice, purchase.ExpectedProfit, purchase.ExpectedProfitPercent);
 
         var stickers = string.IsNullOrWhiteSpace(purchase.StickersCsv)
@@ -61,27 +61,27 @@ public static class DiscordEmbedFormatter
             : purchase.StickersCsv.Split(", ", StringSplitOptions.RemoveEmptyEntries);
         AppendItemDetailFields(fields, purchase.Float, purchase.PaintSeed, stickers);
 
-        if (reason is not null) fields.Add(new EmbedField("Reason", reason, false));
+        if (reason is not null) fields.Add(new EmbedField("⚠️ Reason", reason, false));
 
         return new EmbedContent(TitleWithEmoji(title, PurchaseTitleEmoji(color)), color, null, fields,
             purchase.IconUrl, ListingUrl(purchase.Marketplace, purchase.ListingId), DateTimeOffset.UtcNow, purchase.InspectUrl);
     }
 
     public static EmbedContent ForApiError(string message) =>
-        new(TitleWithEmoji("API Error", "🚨"), ColorRed, null, [new EmbedField("Details", Truncate(message, 900), false)], null, null, DateTimeOffset.UtcNow);
+        new(TitleWithEmoji("API Error", "🚨"), ColorRed, null, [new EmbedField("📄 Details", Truncate(message, 900), false)], null, null, DateTimeOffset.UtcNow);
 
     public static EmbedContent ForStatus(bool scanRunning, TradeMode tradeMode, PurchaseMode purchaseMode, bool emergencyStop,
         int scansToday, int matchesToday, int purchasesToday, decimal avgOpportunityProfitPercent)
     {
         var fields = new List<EmbedField>
         {
-            new("Scanner", scanRunning ? "Running" : "Stopped", true),
-            new("Mode", $"{tradeMode} / {purchaseMode}", true),
-            new("Emergency Stop", emergencyStop ? "ACTIVE" : "Off", true),
-            new("Scans Today", scansToday.ToString(), true),
-            new("Matches Today", matchesToday.ToString(), true),
-            new("Purchases Today", purchasesToday.ToString(), true),
-            new("Avg Opportunity Profit", FormatPercent(avgOpportunityProfitPercent), true),
+            new("🖥️ Scanner", scanRunning ? "Running" : "Stopped", true),
+            new("⚙️ Mode", $"{tradeMode} / {purchaseMode}", true),
+            new("🚨 Emergency Stop", emergencyStop ? "ACTIVE" : "Off", true),
+            new("🔁 Scans Today", scansToday.ToString(), true),
+            new("🎯 Matches Today", matchesToday.ToString(), true),
+            new("🛍️ Purchases Today", purchasesToday.ToString(), true),
+            new("📊 Avg Opportunity Profit", FormatPercent(avgOpportunityProfitPercent), true),
         };
         return new EmbedContent(TitleWithEmoji("Orbit Status", "📡"), emergencyStop ? ColorRed : ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
     }
@@ -90,15 +90,15 @@ public static class DiscordEmbedFormatter
     {
         var fields = new List<EmbedField>
         {
-            new("Scans", today.TotalScans.ToString(), true),
-            new("Listings Scanned", today.ListingsScanned.ToString(), true),
-            new("Opportunities", today.OpportunitiesFound.ToString(), true),
-            new("Purchases", today.Purchases.ToString(), true),
-            new("Success Rate", string.Create(CultureInfo.InvariantCulture, $"{today.SuccessRatePercent:0.#}%"), true),
-            new("Avg Profit", FormatPercent(today.AverageOpportunityProfitPercent), true),
+            new("🔁 Scans", today.TotalScans.ToString(), true),
+            new("📋 Listings Scanned", today.ListingsScanned.ToString(), true),
+            new("🔎 Opportunities", today.OpportunitiesFound.ToString(), true),
+            new("🛍️ Purchases", today.Purchases.ToString(), true),
+            new("✅ Success Rate", string.Create(CultureInfo.InvariantCulture, $"{today.SuccessRatePercent:0.#}%"), true),
+            new("📊 Avg Profit", FormatPercent(today.AverageOpportunityProfitPercent), true),
         };
         if (today.BestTradeLabel is { } label)
-            fields.Add(new EmbedField("Best Trade", string.Create(CultureInfo.InvariantCulture, $"{label} ({currencySymbol}{today.BestTradeProfit:0.00})"), false));
+            fields.Add(new EmbedField("🏆 Best Trade", string.Create(CultureInfo.InvariantCulture, $"{label} ({currencySymbol}{today.BestTradeProfit:0.00})"), false));
 
         return new EmbedContent(TitleWithEmoji("Daily Summary", "📊"), ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
     }
@@ -107,10 +107,10 @@ public static class DiscordEmbedFormatter
     {
         var fields = new List<EmbedField>
         {
-            new("Online For", FormatDuration(onlineFor), true),
-            new("Scans", scansSince.ToString(), true),
-            new("Matches", matchesSince.ToString(), true),
-            new("Purchases", purchasesSince.ToString(), true),
+            new("🕒 Online For", FormatDuration(onlineFor), true),
+            new("🔁 Scans", scansSince.ToString(), true),
+            new("🎯 Matches", matchesSince.ToString(), true),
+            new("🛍️ Purchases", purchasesSince.ToString(), true),
         };
         return new EmbedContent(TitleWithEmoji("Orbit is online", "💓"), ColorGreen, null, fields, null, null, DateTimeOffset.UtcNow);
     }
@@ -132,18 +132,18 @@ public static class DiscordEmbedFormatter
     private static void AppendPriceFields(
         List<EmbedField> fields, string currencySymbol, decimal listedPrice, decimal estimatedSellPrice, decimal profit, decimal profitPercent)
     {
-        fields.Add(new EmbedField("Listed Price", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{listedPrice:0.00}"), true));
-        fields.Add(new EmbedField("Estimated Value", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{estimatedSellPrice:0.00}"), true));
-        fields.Add(new EmbedField("Expected Profit", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{profit:0.00}"), true));
-        fields.Add(new EmbedField("Profit %", FormatPercent(profitPercent), true));
+        fields.Add(new EmbedField("💰 Listed Price", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{listedPrice:0.00}"), true));
+        fields.Add(new EmbedField("📈 Estimated Value", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{estimatedSellPrice:0.00}"), true));
+        fields.Add(new EmbedField("💵 Expected Profit", string.Create(CultureInfo.InvariantCulture, $"{currencySymbol}{profit:0.00}"), true));
+        fields.Add(new EmbedField("📊 Profit %", FormatPercent(profitPercent), true));
     }
 
     private static void AppendItemDetailFields(
         List<EmbedField> fields, double? floatValue, int? paintSeed, IReadOnlyList<string> stickers)
     {
-        if (floatValue is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####", CultureInfo.InvariantCulture), true));
-        if (paintSeed is { } seed) fields.Add(new EmbedField("Pattern", seed.ToString(CultureInfo.InvariantCulture), true));
-        if (stickers.Count > 0) fields.Add(new EmbedField("Stickers", string.Join(", ", stickers), false));
+        if (floatValue is { } f) fields.Add(new EmbedField("🌊 Float", f.ToString("0.####", CultureInfo.InvariantCulture), true));
+        if (paintSeed is { } seed) fields.Add(new EmbedField("🎨 Pattern", seed.ToString(CultureInfo.InvariantCulture), true));
+        if (stickers.Count > 0) fields.Add(new EmbedField("🏷️ Stickers", string.Join(", ", stickers), false));
     }
 
     private static string? ListingUrl(Marketplace marketplace, string listingId) => marketplace switch

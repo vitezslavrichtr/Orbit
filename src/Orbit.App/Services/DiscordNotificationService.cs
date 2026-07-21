@@ -87,8 +87,10 @@ public sealed class DiscordNotificationService(
     public async Task<(bool Ok, string Message)> TestWebhookAsync(string url)
     {
         if (!IsValidWebhookUrl(url)) return (false, "enter a valid https:// webhook URL first");
-        var content = new EmbedContent("Test Notification", DiscordEmbedFormatter.ColorBlue, null,
-            [new EmbedField("Status", "Orbit is connected to this channel.", false)], null, null, DateTimeOffset.UtcNow);
+        var content = new EmbedContent("✅ Channel Connected", DiscordEmbedFormatter.ColorGreen,
+            "Orbit will post here the moment it finds a profitable opportunity, plus watchlist hits, " +
+            "purchase results, and API errors. Pick exactly what gets sent to this channel on the **Profile** page.",
+            [], null, null, DateTimeOffset.UtcNow);
         return await SendWebhookAsync(url, BuildWebhookPayload(content));
     }
 
@@ -104,8 +106,11 @@ public sealed class DiscordNotificationService(
         var (channelId, error) = await OpenDmChannelAsync(botToken, userId);
         if (channelId is null) return (false, error ?? "could not open a DM channel");
 
-        var content = new EmbedContent("Test Notification", DiscordEmbedFormatter.ColorBlue, null,
-            [new EmbedField("Status", "Orbit can message you directly.", false)], null, null, DateTimeOffset.UtcNow);
+        var content = new EmbedContent("✅ Direct Messages Connected", DiscordEmbedFormatter.ColorGreen,
+            "Orbit will DM you here the moment it finds a profitable opportunity — with **Buy Now**/**Dismiss** " +
+            "buttons right on the alert — plus purchase approvals, watchlist hits, and daily summaries. " +
+            "Pick exactly what you get notified about on the **Profile** page.",
+            [], null, null, DateTimeOffset.UtcNow);
         return await SendDmMessageAsync(botToken, channelId, BuildWebhookPayload(content));
     }
 

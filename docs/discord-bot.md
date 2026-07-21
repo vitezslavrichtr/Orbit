@@ -92,6 +92,10 @@ daily cap already hit, a conservative safety margin, etc.) but you still want it
   minutes**, default 15, set on the Profile page), the buttons deactivate on their own. Restarting
   Orbit also invalidates any not-yet-clicked Buy Now button from before the restart — clicking it
   reports the alert as expired rather than doing nothing silently.
+- On a successful purchase, the alert itself turns into a green **✅ Purchased** card (buttons
+  replaced with just **🔍 Inspect**) instead of the original blue opportunity — a quick visual
+  record of what you bought. Clicking **Dismiss** does the same in red, as **❌ Dismissed.**, with
+  the listing link removed.
 
 ## Approve/Reject buttons
 
@@ -128,23 +132,22 @@ single **Enable Discord Notifications** switch.
 
 ## Embed contents
 
-Every notification — on both channels — is a Discord embed branded as **Orbit**, including
-whichever of the following fields apply to the event:
+Every notification — on both channels — is a Discord embed branded as **Orbit** (upload a custom
+server emoji named `Logo` and it replaces the plain "Orbit" author text automatically — no
+restart needed), including whichever of the following fields apply to the event:
 
 - A title prefixed with a small emoji — the marketplace's own custom server emoji on Opportunity
   Found/Watchlist Hit (upload one named after the marketplace, e.g. `CSFloat`, to your server and
-  it's picked up automatically — no restart needed; falls back to a generic emoji until you do),
-  or a contextual one elsewhere (✅ completed, ⏳ pending, ❌ failed, 🚨 API error, and so on)
-- Item name
-- Listed price, estimated value, expected profit, profit percentage
-- Float and pattern (paint seed) in place of a plain marketplace label, and sticker names —
-  whenever the marketplace provides them
+  it's picked up automatically; falls back to a generic emoji until you do), or a contextual one
+  elsewhere (✅ completed, ⏳ pending, ❌ failed, 🚨 API error, and so on)
+- Item name, price/profit fields, float/pattern/stickers — each with a small leading emoji for
+  quick scanning
 - A thumbnail image and a direct link to the listing, when available
 - An in-game **Inspect** button, when available, instead of a plain text link
 - A footer showing Orbit's current version, and a timestamp
 
-Embeds are color-coded: green for opportunities and completed purchases, blue for watchlist hits
-and status, orange for pending approvals, red for failures and errors.
+Embeds are color-coded: **Orbit blue** for a fresh opportunity or watchlist hit, **green** for a
+completed purchase, **red** for a dismissed alert or a failure, **orange** for a pending approval.
 
 To avoid flooding a channel or your DMs, opportunity and API-error alerts are rate-limited to at
 most one notification per 60 seconds per category. Discord's own rate limits are respected on

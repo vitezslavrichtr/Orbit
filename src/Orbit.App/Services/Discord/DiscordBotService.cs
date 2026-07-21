@@ -265,7 +265,7 @@ public sealed class DiscordBotService : IAsyncDisposable
         }
 
         var dm = await user.CreateDMChannelAsync(options);
-        var embed = request.Embed.ToDiscordEmbed();
+        var embed = request.Embed.ToDiscordEmbed(ResolveLogoEmojiTag());
 
         MessageComponent? components = null;
         string? opportunityToken = null;
@@ -320,22 +320,30 @@ public sealed class DiscordBotService : IAsyncDisposable
     internal bool TryTakePendingOpportunity(string token, out PendingOpportunity? opportunity) =>
         _pendingOpportunities.TryRemove(token, out opportunity);
 
-    /// <summary>Looks up a custom emoji named after the marketplace (case-insensitive, ignoring
-    /// separators — "CSFloat", "CS Float" and "cs-float" all match) across every guild this bot
-    /// is currently a member of, so alert titles can show the marketplace's own emoji instead of
-    /// plain text. Falls back to a generic Unicode emoji if the user hasn't uploaded a matching
-    /// one yet (or the bot isn't connected at all) — self-heals the moment they add it, no
-    /// restart needed.</summary>
-    public string ResolveMarketplaceEmojiTag(Marketplace marketplace)
+    /// <summary>Looks up a custom emoji by name (case-insensitive, ignoring separators —
+    /// "CSFloat", "CS Float" and "cs-float" all match) across every guild this bot is currently a
+    /// member of. Falls back to the given text/emoji if the user hasn't uploaded a matching one
+    /// yet (or the bot isn't connected at all) — self-heals the moment they add it, no restart
+    /// needed.</summary>
+    public string ResolveEmojiTag(string emojiName, string fallback)
     {
-        var wanted = Normalize(marketplace.ToString());
+        var wanted = Normalize(emojiName);
         foreach (var guild in _client.Guilds)
         {
             var match = guild.Emotes.FirstOrDefault(e => Normalize(e.Name) == wanted);
             if (match is not null) return match.Animated ? $"<a:{match.Name}:{match.Id}>" : $"<:{match.Name}:{match.Id}>";
         }
-        return FallbackEmoji(marketplace);
+        return fallback;
     }
+
+    /// <summary>Marketplace-specific emoji for alert titles (e.g. a listing's own source), with a
+    /// generic Unicode fallback per marketplace until the user uploads one named after it.</summary>
+    public string ResolveMarketplaceEmojiTag(Marketplace marketplace) =>
+        ResolveEmojiTag(marketplace.ToString(), FallbackEmoji(marketplace));
+
+    /// <summary>Orbit's own brand mark, shown in place of the plain "Orbit" author text on every
+    /// bot-DM embed once a custom emoji named "Logo" is uploaded to a server the bot is in.</summary>
+    public string ResolveLogoEmojiTag() => ResolveEmojiTag("Logo", "Orbit");
 
     private static string Normalize(string value) =>
         new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());

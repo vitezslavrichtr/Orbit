@@ -41,7 +41,7 @@ public sealed class DiscordCommandModule(
             scanEngine.IsRunning, safety.TradeMode, safety.PurchaseMode, safety.EmergencyStop,
             today.TotalScans, today.OpportunitiesFound, today.Purchases, today.AverageOpportunityProfitPercent);
 
-        await RespondAsync(embed: content.ToDiscordEmbed(), ephemeral: true);
+        await RespondAsync(embed: content.ToDiscordEmbed(bot.ResolveLogoEmojiTag()), ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Discord /status command used.");
     }
 
@@ -170,6 +170,7 @@ public sealed class DiscordCommandModule(
             $"Discord Buy Now clicked for {opportunity!.Listing.SkinName} at {opportunity.Listing.ListedPrice:0.00}.");
 
         var result = await scanEngine.TryPurchaseCandidateAsync(opportunity.Listing);
+        var purchased = result.Entity?.Status is PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled;
 
         var outcome = result.Entity?.Status switch
         {
@@ -183,8 +184,19 @@ public sealed class DiscordCommandModule(
 
         await Context.Interaction.ModifyOriginalResponseAsync(m =>
         {
-            m.Content = outcome;
-            m.Components = new ComponentBuilder().Build();
+            if (purchased)
+            {
+                m.Embed = RebuildEmbed(Context.Interaction, "✅ Purchased", DiscordEmbedFormatter.ColorGreen);
+                var builder = new ComponentBuilder();
+                if (!string.IsNullOrWhiteSpace(opportunity.Listing.InspectUrl))
+                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: opportunity.Listing.InspectUrl, emote: new Emoji("🔍"));
+                m.Components = builder.Build();
+            }
+            else
+            {
+                m.Content = outcome;
+                m.Components = new ComponentBuilder().Build();
+            }
         });
     }
 
@@ -199,7 +211,7 @@ public sealed class DiscordCommandModule(
                 $"Discord opportunity for {opportunity!.Listing.SkinName} dismissed.");
         }
 
-        var dismissedEmbed = BuildDismissedEmbed(Context.Interaction);
+        var dismissedEmbed = RebuildEmbed(Context.Interaction, "❌ Dismissed.", DiscordEmbedFormatter.ColorRed);
         await Context.Interaction.ModifyOriginalResponseAsync(m =>
         {
             m.Embed = dismissedEmbed;
@@ -207,19 +219,20 @@ public sealed class DiscordCommandModule(
         });
     }
 
-    /// <summary>Turns the original embed into a red, no-longer-clickable "Dismissed" card —
-    /// same item/price/float fields, kept as a record of what was dismissed, but the title no
-    /// longer links out to the listing. Rebuilt field-by-field (rather than a URL-clearing edit
-    /// of the original) since Discord.Net's IEmbed has no mutable builder conversion.</summary>
-    private static Embed? BuildDismissedEmbed(IDiscordInteraction interaction)
+    /// <summary>Turns the original embed into a differently-colored, no-longer-clickable card
+    /// with a new title — same item/price/float fields, kept as a record of what happened, but
+    /// the title no longer links out to the listing. Rebuilt field-by-field (rather than editing
+    /// the original) since Discord.Net's IEmbed has no mutable builder conversion. Shared by the
+    /// "Dismissed" (red) and "Purchased" (green) outcomes.</summary>
+    private static Embed? RebuildEmbed(IDiscordInteraction interaction, string title, int color)
     {
         if (interaction is not SocketMessageComponent component || component.Message.Embeds.Count == 0)
             return null;
 
         var original = component.Message.Embeds.First();
         var builder = new EmbedBuilder()
-            .WithTitle("❌ Dismissed.")
-            .WithColor(new Color((uint)DiscordEmbedFormatter.ColorRed))
+            .WithTitle(title)
+            .WithColor(new Color((uint)color))
             .WithTimestamp(original.Timestamp ?? DateTimeOffset.UtcNow);
 
         if (original.Description is not null) builder.WithDescription(original.Description);

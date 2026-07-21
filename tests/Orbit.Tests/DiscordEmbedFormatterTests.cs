@@ -37,11 +37,12 @@ public class DiscordEmbedFormatterTests
         var content = DiscordEmbedFormatter.ForOpportunity(BuildListing(), Profit, "$");
 
         Assert.Equal("Opportunity Found", content.Title);
-        Assert.Contains(content.Fields, f => f.Name == "Item" && f.Value == "AK-47 | Redline");
-        Assert.Contains(content.Fields, f => f.Name == "Listed Price" && f.Value == "$10.00");
-        Assert.Contains(content.Fields, f => f.Name == "Estimated Value" && f.Value == "$20.00");
-        Assert.Contains(content.Fields, f => f.Name == "Expected Profit" && f.Value == "$9.60");
-        Assert.Contains(content.Fields, f => f.Name == "Profit %" && f.Value == "+96%");
+        Assert.Equal(DiscordEmbedFormatter.ColorBlue, content.Color);
+        Assert.Contains(content.Fields, f => f.Name == "📦 Item" && f.Value == "AK-47 | Redline");
+        Assert.Contains(content.Fields, f => f.Name == "💰 Listed Price" && f.Value == "$10.00");
+        Assert.Contains(content.Fields, f => f.Name == "📈 Estimated Value" && f.Value == "$20.00");
+        Assert.Contains(content.Fields, f => f.Name == "💵 Expected Profit" && f.Value == "$9.60");
+        Assert.Contains(content.Fields, f => f.Name == "📊 Profit %" && f.Value == "+96%");
         Assert.DoesNotContain(content.Fields, f => f.Name == "Marketplace");
     }
 
@@ -65,9 +66,9 @@ public class DiscordEmbedFormatterTests
         var content = DiscordEmbedFormatter.ForOpportunity(
             BuildListing(floatValue: null, paintSeed: null, stickers: [], inspectUrl: null, iconUrl: null), Profit, "$");
 
-        Assert.DoesNotContain(content.Fields, f => f.Name == "Float");
-        Assert.DoesNotContain(content.Fields, f => f.Name == "Pattern");
-        Assert.DoesNotContain(content.Fields, f => f.Name == "Stickers");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "🌊 Float");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "🎨 Pattern");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "🏷️ Stickers");
         Assert.Null(content.InspectUrl);
         Assert.Null(content.ThumbnailUrl);
     }
@@ -81,9 +82,9 @@ public class DiscordEmbedFormatterTests
 
         var content = DiscordEmbedFormatter.ForOpportunity(listing, Profit, "$");
 
-        Assert.Contains(content.Fields, f => f.Name == "Float" && f.Value == "0.012");
-        Assert.Contains(content.Fields, f => f.Name == "Pattern" && f.Value == "387");
-        Assert.Contains(content.Fields, f => f.Name == "Stickers" && f.Value == "Sticker | Crown (Foil)");
+        Assert.Contains(content.Fields, f => f.Name == "🌊 Float" && f.Value == "0.012");
+        Assert.Contains(content.Fields, f => f.Name == "🎨 Pattern" && f.Value == "387");
+        Assert.Contains(content.Fields, f => f.Name == "🏷️ Stickers" && f.Value == "Sticker | Crown (Foil)");
         Assert.Equal("steam://rungame/730/inspect", content.InspectUrl);
         Assert.Equal("https://example.com/icon.png", content.ThumbnailUrl);
     }
@@ -101,8 +102,8 @@ public class DiscordEmbedFormatterTests
         var content = DiscordEmbedFormatter.ForWatchlist("My AK Watch", BuildListing(), Profit, "€");
 
         Assert.Equal("Watchlist Hit", content.Title);
-        Assert.Contains(content.Fields, f => f.Name == "Watch" && f.Value == "My AK Watch");
-        Assert.Contains(content.Fields, f => f.Name == "Listed Price" && f.Value == "€10.00");
+        Assert.Contains(content.Fields, f => f.Name == "👀 Watch" && f.Value == "My AK Watch");
+        Assert.Contains(content.Fields, f => f.Name == "💰 Listed Price" && f.Value == "€10.00");
         Assert.DoesNotContain(content.Fields, f => f.Name == "Marketplace");
     }
 
@@ -140,7 +141,7 @@ public class DiscordEmbedFormatterTests
         var purchase = BuildPurchase(stickersCsv: "Titan (Holo), iBUYPOWER (Holo)");
         var content = DiscordEmbedFormatter.ForPurchase("Purchase Completed", DiscordEmbedFormatter.ColorGreen, purchase, "$");
 
-        Assert.Contains(content.Fields, f => f.Name == "Stickers" && f.Value == "Titan (Holo), iBUYPOWER (Holo)");
+        Assert.Contains(content.Fields, f => f.Name == "🏷️ Stickers" && f.Value == "Titan (Holo), iBUYPOWER (Holo)");
         Assert.DoesNotContain(content.Fields, f => f.Name == "Marketplace");
     }
 
@@ -171,14 +172,14 @@ public class DiscordEmbedFormatterTests
             "Purchase Failed", DiscordEmbedFormatter.ColorRed, BuildPurchase(), "$", reason: "insufficient balance");
 
         Assert.Equal("insufficient balance", content.Fields[^1].Value);
-        Assert.Equal("Reason", content.Fields[^1].Name);
+        Assert.Equal("⚠️ Reason", content.Fields[^1].Name);
     }
 
     [Fact]
     public void ForPurchase_NoReason_OmitsReasonField()
     {
         var content = DiscordEmbedFormatter.ForPurchase("Purchase Completed", DiscordEmbedFormatter.ColorGreen, BuildPurchase(), "$");
-        Assert.DoesNotContain(content.Fields, f => f.Name == "Reason");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "⚠️ Reason");
     }
 
     [Fact]
@@ -205,7 +206,7 @@ public class DiscordEmbedFormatterTests
             scansToday: 0, matchesToday: 0, purchasesToday: 0, avgOpportunityProfitPercent: 0m);
 
         Assert.Equal(DiscordEmbedFormatter.ColorRed, content.Color);
-        Assert.Contains(content.Fields, f => f.Name == "Emergency Stop" && f.Value == "ACTIVE");
+        Assert.Contains(content.Fields, f => f.Name == "🚨 Emergency Stop" && f.Value == "ACTIVE");
     }
 
     [Fact]
@@ -216,8 +217,8 @@ public class DiscordEmbedFormatterTests
             scansToday: 5, matchesToday: 2, purchasesToday: 1, avgOpportunityProfitPercent: 12.5m);
 
         Assert.Equal(DiscordEmbedFormatter.ColorBlue, content.Color);
-        Assert.Contains(content.Fields, f => f.Name == "Scanner" && f.Value == "Running");
-        Assert.Contains(content.Fields, f => f.Name == "Avg Opportunity Profit" && f.Value == "+12.5%");
+        Assert.Contains(content.Fields, f => f.Name == "🖥️ Scanner" && f.Value == "Running");
+        Assert.Contains(content.Fields, f => f.Name == "📊 Avg Opportunity Profit" && f.Value == "+12.5%");
         Assert.Equal("📡 Orbit Status", content.Title);
     }
 
@@ -232,7 +233,7 @@ public class DiscordEmbedFormatterTests
 
         var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
 
-        Assert.Contains(content.Fields, f => f.Name == "Best Trade" && f.Value == "Karambit | Fade ($42.50)");
+        Assert.Contains(content.Fields, f => f.Name == "🏆 Best Trade" && f.Value == "Karambit | Fade ($42.50)");
         Assert.Equal("📊 Daily Summary", content.Title);
     }
 
@@ -244,7 +245,7 @@ public class DiscordEmbedFormatterTests
 
         var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
 
-        Assert.DoesNotContain(content.Fields, f => f.Name == "Best Trade");
+        Assert.DoesNotContain(content.Fields, f => f.Name == "🏆 Best Trade");
     }
 
     [Theory]
@@ -253,14 +254,14 @@ public class DiscordEmbedFormatterTests
     public void ForHeartbeat_UnderADay_FormatsAsHoursAndMinutes(int minutes, int extraDays, string expected)
     {
         var content = DiscordEmbedFormatter.ForHeartbeat(TimeSpan.FromMinutes(minutes) + TimeSpan.FromDays(extraDays), 3, 1, 0);
-        Assert.Contains(content.Fields, f => f.Name == "Online For" && f.Value == expected);
+        Assert.Contains(content.Fields, f => f.Name == "🕒 Online For" && f.Value == expected);
     }
 
     [Fact]
     public void ForHeartbeat_OverADay_FormatsAsDaysAndHours()
     {
         var content = DiscordEmbedFormatter.ForHeartbeat(TimeSpan.FromDays(2) + TimeSpan.FromHours(5), 10, 4, 1);
-        Assert.Contains(content.Fields, f => f.Name == "Online For" && f.Value == "2d 5h");
+        Assert.Contains(content.Fields, f => f.Name == "🕒 Online For" && f.Value == "2d 5h");
         Assert.Equal("💓 Orbit is online", content.Title);
     }
 
