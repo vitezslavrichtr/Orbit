@@ -265,7 +265,8 @@ public sealed class DiscordBotService : IAsyncDisposable
         }
 
         var dm = await user.CreateDMChannelAsync(options);
-        var embed = request.Embed.ToDiscordEmbed(ResolveLogoEmojiTag());
+        var (authorName, authorIconUrl) = ResolveLogoAuthor();
+        var embed = request.Embed.ToDiscordEmbed(authorName, authorIconUrl);
 
         MessageComponent? components = null;
         string? opportunityToken = null;
@@ -314,6 +315,18 @@ public sealed class DiscordBotService : IAsyncDisposable
         builder.WithButton("Inspect", style: ButtonStyle.Link, url: inspectUrl, emote: new Emoji("🔍"));
     }
 
+    /// <summary>Registers a fresh pending opportunity for an already-sent message — used when a
+    /// Buy Now attempt gets blocked or fails and the resulting "Not Purchased" card gets its own
+    /// Retry button: the original token was already consumed by the click that got us here, so
+    /// Retry needs a new one to attach to the same message.</summary>
+    internal string RegisterPendingOpportunity(Listing listing, IUserMessage message)
+    {
+        var token = Guid.NewGuid().ToString("N");
+        var timeoutMinutes = Math.Max(1, _settings.ScanSettings.DiscordApprovalTimeoutMinutes);
+        _pendingOpportunities[token] = new PendingOpportunity(listing, message, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(timeoutMinutes));
+        return token;
+    }
+
     /// <summary>Atomically claims a pending "Buy Now" opportunity — the first click (or the
     /// expiry sweep) to touch a given token wins; a rapid double-click on the same button only
     /// ever triggers one purchase attempt.</summary>
@@ -341,9 +354,27 @@ public sealed class DiscordBotService : IAsyncDisposable
     public string ResolveMarketplaceEmojiTag(Marketplace marketplace) =>
         ResolveEmojiTag(marketplace.ToString(), FallbackEmoji(marketplace));
 
-    /// <summary>Orbit's own brand mark, shown in place of the plain "Orbit" author text on every
-    /// bot-DM embed once a custom emoji named "Logo" is uploaded to a server the bot is in.</summary>
-    public string ResolveLogoEmojiTag() => ResolveEmojiTag("Logo", "Orbit");
+    /// <summary>Orbit's own brand mark for the embed author line. Embed AUTHOR fields render
+    /// only plain text, not emoji tags — a raw "&lt;:name:id&gt;" tag shows up as literal text
+    /// there, confirmed by testing this live. So once a custom emoji named "Orbit" exists on a
+    /// server the bot is in, its CDN image is used as the author ICON with the name left blank
+    /// (icon-only — a zero-width space, since Discord requires a non-empty name), rather than
+    /// ever embedding broken tag text. Falls back to the plain word "Orbit" with no icon until
+    /// one is uploaded.</summary>
+    public (string Name, string? IconUrl) ResolveLogoAuthor()
+    {
+        const string zeroWidthSpace = "\u200b";
+        var wanted = Normalize("Orbit");
+        foreach (var guild in _client.Guilds)
+        {
+            var match = guild.Emotes.FirstOrDefault(e => Normalize(e.Name) == wanted);
+            if (match is not null) return (zeroWidthSpace, match.Url);
+        }
+        return ("Orbit", null);
+    }
+
+    /// <summary>Current gateway heartbeat latency in milliseconds, or null while disconnected.</summary>
+    public int? LatencyMs => State == DiscordConnectionState.Connected ? _client.Latency : null;
 
     private static string Normalize(string value) =>
         new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());

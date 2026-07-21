@@ -8,12 +8,12 @@ namespace Orbit.App.Services.Discord;
 /// free of any Discord.Net dependency and is directly unit-testable.</summary>
 internal static class DiscordEmbedConverter
 {
-    public static Embed ToDiscordEmbed(this EmbedContent content, string authorText = "Orbit")
+    public static Embed ToDiscordEmbed(this EmbedContent content, string authorText = "Orbit", string? authorIconUrl = null)
     {
         var builder = new EmbedBuilder()
             .WithTitle(content.Title)
             .WithColor(new Color((uint)content.Color))
-            .WithAuthor(authorText)
+            .WithAuthor(authorText, authorIconUrl)
             .WithFooter(DiscordFooter.Text)
             .WithTimestamp(content.Timestamp);
 

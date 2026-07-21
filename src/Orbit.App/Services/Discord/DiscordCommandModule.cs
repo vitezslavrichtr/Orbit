@@ -41,7 +41,8 @@ public sealed class DiscordCommandModule(
             scanEngine.IsRunning, safety.TradeMode, safety.PurchaseMode, safety.EmergencyStop,
             today.TotalScans, today.OpportunitiesFound, today.Purchases, today.AverageOpportunityProfitPercent);
 
-        await RespondAsync(embed: content.ToDiscordEmbed(bot.ResolveLogoEmojiTag()), ephemeral: true);
+        var (authorName, authorIconUrl) = bot.ResolveLogoAuthor();
+        await RespondAsync(embed: content.ToDiscordEmbed(authorName, authorIconUrl), ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Discord /status command used.");
     }
 
@@ -86,6 +87,20 @@ public sealed class DiscordCommandModule(
         await settings.TriggerEmergencyStopAsync();
         await scanEngine.StopAsync("Discord-EmergencyStop");
         await RespondAsync("Emergency stop activated. Scanning and purchasing are halted.", ephemeral: true);
+    }
+
+    [SlashCommand("help", "Show what Orbit's Discord bot can do")]
+    public async Task HelpAsync()
+    {
+        if (!IsAuthorized)
+        {
+            await RespondAsync("This bot is configured for a specific Orbit user only.", ephemeral: true);
+            return;
+        }
+
+        var (authorName, authorIconUrl) = bot.ResolveLogoAuthor();
+        await RespondAsync(embed: DiscordEmbedFormatter.ForHelp().ToDiscordEmbed(authorName, authorIconUrl), ephemeral: true);
+        await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Discord /help command used.");
     }
 
     [ComponentInteraction("orbit_approve:*")]
@@ -169,35 +184,28 @@ public sealed class DiscordCommandModule(
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction,
             $"Discord Buy Now clicked for {opportunity!.Listing.SkinName} at {opportunity.Listing.ListedPrice:0.00}.");
 
-        var result = await scanEngine.TryPurchaseCandidateAsync(opportunity.Listing);
-        var purchased = result.Entity?.Status is PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled;
+        await AttemptPurchaseAndRespondAsync(opportunity);
+    }
 
-        var outcome = result.Entity?.Status switch
-        {
-            PurchaseStatus.Filled => "Purchase executed.",
-            PurchaseStatus.SimulatedFilled => "Recorded as a simulated purchase.",
-            PurchaseStatus.PendingConfirmation => "Sent for confirmation — check your DMs.",
-            PurchaseStatus.Failed => "Purchase failed — check the Activity Log.",
-            null => $"Not purchased: {result.BlockedReason}",
-            _ => "Done.",
-        };
+    [ComponentInteraction("orbit_retry:*")]
+    public async Task RetryButtonAsync(string token)
+    {
+        await Context.Interaction.DeferAsync();
 
-        await Context.Interaction.ModifyOriginalResponseAsync(m =>
+        if (!bot.TryTakePendingOpportunity(token, out var opportunity) || !MessageMatches(opportunity))
         {
-            if (purchased)
+            await Context.Interaction.ModifyOriginalResponseAsync(m =>
             {
-                m.Embed = RebuildEmbed(Context.Interaction, "✅ Purchased", DiscordEmbedFormatter.ColorGreen);
-                var builder = new ComponentBuilder();
-                if (!string.IsNullOrWhiteSpace(opportunity.Listing.InspectUrl))
-                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: opportunity.Listing.InspectUrl, emote: new Emoji("🔍"));
-                m.Components = builder.Build();
-            }
-            else
-            {
-                m.Content = outcome;
+                m.Content = "This opportunity has expired (or Orbit restarted since the alert was sent) — wait for a fresh one.";
                 m.Components = new ComponentBuilder().Build();
-            }
-        });
+            });
+            return;
+        }
+
+        await activityLog.LogAsync(ActivityEventType.DiscordInteraction,
+            $"Discord Retry clicked for {opportunity!.Listing.SkinName} at {opportunity.Listing.ListedPrice:0.00}.");
+
+        await AttemptPurchaseAndRespondAsync(opportunity);
     }
 
     [ComponentInteraction("orbit_dismiss:*")]
@@ -219,12 +227,89 @@ public sealed class DiscordCommandModule(
         });
     }
 
+    /// <summary>Shared by Buy Now and Retry: run the safety-checked purchase pipeline and turn
+    /// the result into the right card — green "Purchased" with just an Inspect button, a plain
+    /// "sent for confirmation" reply, or (for anything blocked or failed) a red "Not Purchased"
+    /// card with a reason-specific tip and fresh Retry/Dismiss buttons.</summary>
+    private async Task AttemptPurchaseAndRespondAsync(DiscordBotService.PendingOpportunity opportunity)
+    {
+        var result = await scanEngine.TryPurchaseCandidateAsync(opportunity.Listing);
+
+        if (result.Entity?.Status is PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled)
+        {
+            await Context.Interaction.ModifyOriginalResponseAsync(m =>
+            {
+                m.Embed = RebuildEmbed(Context.Interaction, "✅ Purchased", DiscordEmbedFormatter.ColorGreen);
+                var builder = new ComponentBuilder();
+                if (!string.IsNullOrWhiteSpace(opportunity.Listing.InspectUrl))
+                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: opportunity.Listing.InspectUrl, emote: new Emoji("🔍"));
+                m.Components = builder.Build();
+            });
+            return;
+        }
+
+        if (result.Entity?.Status == PurchaseStatus.PendingConfirmation)
+        {
+            await Context.Interaction.ModifyOriginalResponseAsync(m =>
+            {
+                m.Content = "Sent for confirmation — check your DMs.";
+                m.Components = new ComponentBuilder().Build();
+            });
+            return;
+        }
+
+        // Blocked outright (no PurchaseEntity ever created), or created-but-failed at the
+        // marketplace — either way, nothing was bought. Give the user an actionable explanation
+        // instead of a bare status line, and a fresh Retry token since the one that got us here
+        // was already consumed.
+        var reason = result.BlockedReason
+            ?? "The purchase attempt failed — the listing may have already sold, or Orbit couldn't reach the marketplace.";
+        var retryToken = Context.Interaction is SocketMessageComponent component
+            ? bot.RegisterPendingOpportunity(opportunity.Listing, component.Message)
+            : null;
+
+        await Context.Interaction.ModifyOriginalResponseAsync(m =>
+        {
+            m.Embed = RebuildEmbed(Context.Interaction, "❌ Not Purchased", DiscordEmbedFormatter.ColorRed, $"{reason}\n\n{BuildAdvice(reason)}");
+            var builder = new ComponentBuilder();
+            if (retryToken is not null)
+                builder.WithButton("Retry", $"orbit_retry:{retryToken}", ButtonStyle.Primary, emote: new Emoji("🔄"));
+            builder.WithButton("Dismiss", retryToken is not null ? $"orbit_dismiss:{retryToken}" : "orbit_dismiss:expired", ButtonStyle.Danger, emote: new Emoji("❌"));
+            m.Components = builder.Build();
+        });
+    }
+
+    /// <summary>Turns a known block/failure reason into a one-line, actionable tip — what
+    /// setting to change (and where) or whether it's worth just retrying.</summary>
+    private static string BuildAdvice(string reason) => reason switch
+    {
+        _ when reason.Contains("daily purchase limit", StringComparison.OrdinalIgnoreCase) =>
+            "💡 Raise **Max Purchases Per Day** in Settings → Scan, or wait until tomorrow.",
+        _ when reason.Contains("Emergency stop", StringComparison.OrdinalIgnoreCase) =>
+            "💡 Turn off Emergency Stop in Settings → Safety, then hit Retry.",
+        _ when reason.Contains("max purchase price", StringComparison.OrdinalIgnoreCase) =>
+            "💡 Raise **Max Purchase Price** in Settings → Safety, or skip this one.",
+        _ when reason.Contains("max daily spend", StringComparison.OrdinalIgnoreCase) =>
+            "💡 Raise **Max Daily Spend** in Settings → Safety, or wait until tomorrow.",
+        _ when reason.Contains("blacklisted", StringComparison.OrdinalIgnoreCase) =>
+            "💡 Remove this item from your blacklist in Settings if you want to buy it.",
+        _ when reason.Contains("already purchased or is pending", StringComparison.OrdinalIgnoreCase) =>
+            "💡 This one's already handled elsewhere — nothing more to do here.",
+        _ when reason.Contains("Liquidity", StringComparison.OrdinalIgnoreCase) || reason.Contains("Historical sales", StringComparison.OrdinalIgnoreCase) =>
+            "💡 Not enough sales history for Orbit to trust this price yet. Lower **Min Liquidity**/**Min Historical Sales** in Settings → Safety if you want to allow it.",
+        _ when reason.Contains("Profit", StringComparison.OrdinalIgnoreCase) && reason.Contains("below the minimum", StringComparison.OrdinalIgnoreCase) =>
+            "💡 The margin dropped below your minimum. Lower **Min Profit %** in Settings → Safety if you still want it.",
+        _ when reason.Contains("Could not refresh pricing", StringComparison.OrdinalIgnoreCase) =>
+            "💡 This is usually temporary — hit Retry in a moment.",
+        _ => "💡 Check the **Activity Log** for the exact reason, then hit Retry if you want to try again.",
+    };
+
     /// <summary>Turns the original embed into a differently-colored, no-longer-clickable card
     /// with a new title — same item/price/float fields, kept as a record of what happened, but
     /// the title no longer links out to the listing. Rebuilt field-by-field (rather than editing
     /// the original) since Discord.Net's IEmbed has no mutable builder conversion. Shared by the
-    /// "Dismissed" (red) and "Purchased" (green) outcomes.</summary>
-    private static Embed? RebuildEmbed(IDiscordInteraction interaction, string title, int color)
+    /// "Dismissed" (red), "Purchased" (green), and "Not Purchased" (red) outcomes.</summary>
+    private static Embed? RebuildEmbed(IDiscordInteraction interaction, string title, int color, string? descriptionOverride = null)
     {
         if (interaction is not SocketMessageComponent component || component.Message.Embeds.Count == 0)
             return null;
@@ -235,7 +320,8 @@ public sealed class DiscordCommandModule(
             .WithColor(new Color((uint)color))
             .WithTimestamp(original.Timestamp ?? DateTimeOffset.UtcNow);
 
-        if (original.Description is not null) builder.WithDescription(original.Description);
+        var description = descriptionOverride ?? original.Description;
+        if (description is not null) builder.WithDescription(description);
         if (original.Author is { } author) builder.WithAuthor(author.Name, author.IconUrl, author.Url);
         if (original.Footer is { } footer) builder.WithFooter(footer.Text, footer.IconUrl);
         if (original.Thumbnail is { } thumbnail) builder.WithThumbnailUrl(thumbnail.Url);

@@ -32,7 +32,8 @@ namespace Orbit.App.Services;
 ///    so toggling the setting takes effect immediately.
 /// </summary>
 public sealed class DiscordNotificationService(
-    Func<ScanSettings> settingsProvider, ILogger<DiscordNotificationService> logger, ActivityLogRepository activityLog)
+    Func<ScanSettings> settingsProvider, ILogger<DiscordNotificationService> logger, ActivityLogRepository activityLog,
+    DiscordBotService bot)
 {
     private const string ApiBase = "https://discord.com/api/v10";
 
@@ -88,8 +89,8 @@ public sealed class DiscordNotificationService(
     {
         if (!IsValidWebhookUrl(url)) return (false, "enter a valid https:// webhook URL first");
         var content = new EmbedContent("✅ Channel Connected", DiscordEmbedFormatter.ColorGreen,
-            "Orbit will post here the moment it finds a profitable opportunity, plus watchlist hits, " +
-            "purchase results, and API errors. Pick exactly what gets sent to this channel on the **Profile** page.",
+            "Nice, this works. I'll post here when I find a good opportunity, a watchlist hit, or a " +
+            "purchase result. You can turn any of that on or off from the Profile page.",
             [], null, null, DateTimeOffset.UtcNow);
         return await SendWebhookAsync(url, BuildWebhookPayload(content));
     }
@@ -106,10 +107,10 @@ public sealed class DiscordNotificationService(
         var (channelId, error) = await OpenDmChannelAsync(botToken, userId);
         if (channelId is null) return (false, error ?? "could not open a DM channel");
 
+        var pingLine = bot.LatencyMs is { } ms ? $"\n\n📶 Ping: {ms}ms" : "";
         var content = new EmbedContent("✅ Direct Messages Connected", DiscordEmbedFormatter.ColorGreen,
-            "Orbit will DM you here the moment it finds a profitable opportunity — with **Buy Now**/**Dismiss** " +
-            "buttons right on the alert — plus purchase approvals, watchlist hits, and daily summaries. " +
-            "Pick exactly what you get notified about on the **Profile** page.",
+            "Nice, this works. I'll message you here when I find something worth buying, need a purchase " +
+            "approved, or just want to check in. You can turn any of that on or off from the Profile page." + pingLine,
             [], null, null, DateTimeOffset.UtcNow);
         return await SendDmMessageAsync(botToken, channelId, BuildWebhookPayload(content));
     }

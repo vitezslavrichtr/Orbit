@@ -72,6 +72,7 @@ this is a personal trading bot, not a public one.
 | `/pause` | Stops the scan loop |
 | `/resume` | Starts the scan loop |
 | `/emergencystop` | Immediately halts scanning and purchasing — same effect as the in-app kill switch |
+| `/help` | Replies (visible only to you) with every command and what each alert button does |
 
 ## Buy Now / Dismiss buttons
 
@@ -96,6 +97,10 @@ daily cap already hit, a conservative safety margin, etc.) but you still want it
   replaced with just **🔍 Inspect**) instead of the original blue opportunity — a quick visual
   record of what you bought. Clicking **Dismiss** does the same in red, as **❌ Dismissed.**, with
   the listing link removed.
+- If Buy Now is blocked (a safety rule, a cap, etc.) or the purchase itself fails, the alert turns
+  red — **❌ Not Purchased** — with a one-line explanation of why and a concrete tip on what to
+  change (which Settings page, which value) to allow it, plus **🔄 Retry** and **❌ Dismiss**
+  buttons in place of Buy Now/Dismiss.
 
 ## Approve/Reject buttons
 
@@ -133,15 +138,17 @@ single **Enable Discord Notifications** switch.
 ## Embed contents
 
 Every notification — on both channels — is a Discord embed branded as **Orbit** (upload a custom
-server emoji named `Logo` and it replaces the plain "Orbit" author text automatically — no
-restart needed), including whichever of the following fields apply to the event:
+server emoji named `Orbit` and its image replaces the plain "Orbit" text as a small author icon
+automatically — no restart needed; Discord doesn't render custom emoji inside author text, so
+this is the icon slot, not the title), including whichever of the following fields apply to the
+event:
 
-- A title prefixed with a small emoji — the marketplace's own custom server emoji on Opportunity
-  Found/Watchlist Hit (upload one named after the marketplace, e.g. `CSFloat`, to your server and
-  it's picked up automatically; falls back to a generic emoji until you do), or a contextual one
-  elsewhere (✅ completed, ⏳ pending, ❌ failed, 🚨 API error, and so on)
-- Item name, price/profit fields, float/pattern/stickers — each with a small leading emoji for
-  quick scanning
+- The item's name as the embed's headline, and a title prefixed with a small emoji — the
+  marketplace's own custom server emoji on Opportunity Found/Watchlist Hit (upload one named
+  after the marketplace, e.g. `CSFloat`, to your server and it's picked up automatically; falls
+  back to a generic emoji until you do), or a contextual one elsewhere (✅ completed, ⏳ pending,
+  ❌ failed, 🚨 API error, and so on)
+- Price/profit fields, float/pattern/stickers — each with a small leading emoji for quick scanning
 - A thumbnail image and a direct link to the listing, when available
 - An in-game **Inspect** button, when available, instead of a plain text link
 - A footer showing Orbit's current version, and a timestamp

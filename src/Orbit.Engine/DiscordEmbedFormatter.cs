@@ -33,27 +33,27 @@ public static class DiscordEmbedFormatter
 
     public static EmbedContent ForOpportunity(Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
-        var fields = new List<EmbedField> { new("📦 Item", listing.SkinName, false) };
+        var fields = new List<EmbedField>();
         AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
         AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers);
 
-        return new EmbedContent(TitleWithEmoji("Opportunity Found", marketplaceEmojiTag), ColorBlue, null, fields,
+        return new EmbedContent(TitleWithEmoji("Opportunity Found", marketplaceEmojiTag), ColorBlue, listing.SkinName, fields,
             listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow, listing.InspectUrl);
     }
 
     public static EmbedContent ForWatchlist(string watchLabel, Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
-        var fields = new List<EmbedField> { new("👀 Watch", watchLabel, false), new("📦 Item", listing.SkinName, false) };
+        var fields = new List<EmbedField> { new("👀 Watch", watchLabel, false) };
         AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
         AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers);
 
-        return new EmbedContent(TitleWithEmoji("Watchlist Hit", marketplaceEmojiTag), ColorBlue, null, fields,
+        return new EmbedContent(TitleWithEmoji("Watchlist Hit", marketplaceEmojiTag), ColorBlue, listing.SkinName, fields,
             listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow, listing.InspectUrl);
     }
 
     public static EmbedContent ForPurchase(string title, int color, PurchaseEntity purchase, string currencySymbol, string? reason = null)
     {
-        var fields = new List<EmbedField> { new("📦 Item", purchase.SkinName, false) };
+        var fields = new List<EmbedField>();
         AppendPriceFields(fields, currencySymbol, purchase.PurchasePrice, purchase.EstimatedSellPrice, purchase.ExpectedProfit, purchase.ExpectedProfitPercent);
 
         var stickers = string.IsNullOrWhiteSpace(purchase.StickersCsv)
@@ -63,7 +63,7 @@ public static class DiscordEmbedFormatter
 
         if (reason is not null) fields.Add(new EmbedField("⚠️ Reason", reason, false));
 
-        return new EmbedContent(TitleWithEmoji(title, PurchaseTitleEmoji(color)), color, null, fields,
+        return new EmbedContent(TitleWithEmoji(title, PurchaseTitleEmoji(color)), color, purchase.SkinName, fields,
             purchase.IconUrl, ListingUrl(purchase.Marketplace, purchase.ListingId), DateTimeOffset.UtcNow, purchase.InspectUrl);
     }
 
@@ -113,6 +113,33 @@ public static class DiscordEmbedFormatter
             new("🛍️ Purchases", purchasesSince.ToString(), true),
         };
         return new EmbedContent(TitleWithEmoji("Orbit is online", "💓"), ColorGreen, null, fields, null, null, DateTimeOffset.UtcNow);
+    }
+
+    public static EmbedContent ForHelp()
+    {
+        var fields = new List<EmbedField>
+        {
+            new("⌨️ Commands",
+                "**/status** — scanner status, mode, and today's stats\n" +
+                "**/pause** — stop the scanner\n" +
+                "**/resume** — start the scanner\n" +
+                "**/emergencystop** — halt scanning and purchasing immediately\n" +
+                "**/help** — this message", false),
+            new("🛒 Opportunity & Watchlist alerts",
+                "**Buy Now** — buy it now, through every safety check (spend caps, profit minimums, emergency stop, and more)\n" +
+                "**Dismiss** — close the alert, no purchase\n" +
+                "**🔍 Inspect** — view the item in-game\n" +
+                "If Buy Now is blocked or fails, the alert turns red with a tip on what to fix and a **Retry** button.", false),
+            new("✅ Purchase approval alerts",
+                "**Approve** — confirm and execute the purchase\n" +
+                "**Reject** — cancel it\n" +
+                "**🔍 Inspect** — view the item in-game", false),
+            new("⚙️ Settings",
+                "Notification preferences, safety limits, and trade mode all live on the **Profile** and **Settings** " +
+                "pages inside Orbit — nothing here can change those, only react to what's already configured.", false),
+        };
+        return new EmbedContent(TitleWithEmoji("Orbit Help", "📖"), ColorBlue,
+            "Everything Orbit's Discord bot can do for you.", fields, null, null, DateTimeOffset.UtcNow);
     }
 
     private static string TitleWithEmoji(string title, string? emoji) => emoji is null ? title : $"{emoji} {title}";

@@ -58,11 +58,12 @@ public partial class App : Application
         services.AddSingleton<ShellViewModel>();
 
         services.AddSingleton<SkinCatalogService>();
+        services.AddSingleton<Orbit.App.Services.Discord.DiscordBotService>();
         services.AddSingleton(sp => new DiscordNotificationService(
             () => sp.GetRequiredService<AppSettingsService>().ScanSettings,
             sp.GetRequiredService<ILogger<DiscordNotificationService>>(),
-            sp.GetRequiredService<ActivityLogRepository>()));
-        services.AddSingleton<Orbit.App.Services.Discord.DiscordBotService>();
+            sp.GetRequiredService<ActivityLogRepository>(),
+            sp.GetRequiredService<Orbit.App.Services.Discord.DiscordBotService>()));
         services.AddSingleton<ProfileViewModel>();
         services.AddSingleton<NotificationCoordinator>();
 

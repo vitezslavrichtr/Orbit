@@ -38,7 +38,8 @@ public class DiscordEmbedFormatterTests
 
         Assert.Equal("Opportunity Found", content.Title);
         Assert.Equal(DiscordEmbedFormatter.ColorBlue, content.Color);
-        Assert.Contains(content.Fields, f => f.Name == "📦 Item" && f.Value == "AK-47 | Redline");
+        Assert.Equal("AK-47 | Redline", content.Description);
+        Assert.DoesNotContain(content.Fields, f => f.Name.Contains("Item"));
         Assert.Contains(content.Fields, f => f.Name == "💰 Listed Price" && f.Value == "$10.00");
         Assert.Contains(content.Fields, f => f.Name == "📈 Estimated Value" && f.Value == "$20.00");
         Assert.Contains(content.Fields, f => f.Name == "💵 Expected Profit" && f.Value == "$9.60");
@@ -102,6 +103,7 @@ public class DiscordEmbedFormatterTests
         var content = DiscordEmbedFormatter.ForWatchlist("My AK Watch", BuildListing(), Profit, "€");
 
         Assert.Equal("Watchlist Hit", content.Title);
+        Assert.Equal("AK-47 | Redline", content.Description);
         Assert.Contains(content.Fields, f => f.Name == "👀 Watch" && f.Value == "My AK Watch");
         Assert.Contains(content.Fields, f => f.Name == "💰 Listed Price" && f.Value == "€10.00");
         Assert.DoesNotContain(content.Fields, f => f.Name == "Marketplace");
@@ -274,5 +276,16 @@ public class DiscordEmbedFormatterTests
     public void CurrencySymbol_MapsKnownCurrenciesCaseInsensitively(string currency, string expected)
     {
         Assert.Equal(expected, DiscordEmbedFormatter.CurrencySymbol(currency));
+    }
+
+    [Fact]
+    public void ForHelp_ListsCommandsAndButtonsAcrossFields()
+    {
+        var content = DiscordEmbedFormatter.ForHelp();
+
+        Assert.Equal("📖 Orbit Help", content.Title);
+        Assert.Contains(content.Fields, f => f.Name == "⌨️ Commands" && f.Value.Contains("/status") && f.Value.Contains("/help"));
+        Assert.Contains(content.Fields, f => f.Name == "🛒 Opportunity & Watchlist alerts" && f.Value.Contains("Buy Now"));
+        Assert.Contains(content.Fields, f => f.Name == "✅ Purchase approval alerts" && f.Value.Contains("Approve"));
     }
 }
