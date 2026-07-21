@@ -232,8 +232,13 @@
     </Style>
 
     <Style TargetType="ScrollBar">
-        <Setter Property="Width" Value="7" />
-        <Setter Property="MinWidth" Value="7" />
+        <!-- The clickable/hoverable gutter is wider than the pill itself (16 vs. 7) — the pill is
+             centered inside it below. Stretching the thin pill to fill a narrow gutter edge-to-edge
+             (the first version of this template did that) reads as cramped against whatever content
+             sits right next to it; a wider gutter with the pill centered gives it breathing room on
+             both sides, matching the reference design. -->
+        <Setter Property="Width" Value="16" />
+        <Setter Property="MinWidth" Value="16" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Template">
             <Setter.Value>
@@ -247,7 +252,7 @@
 
                         <RepeatButton Grid.Row="0" Style="{StaticResource OrbitScrollLineUpButtonStyle}" Command="ScrollBar.LineUpCommand" />
 
-                        <Border Grid.Row="1" Background="{StaticResource AppBackgroundBrush}" CornerRadius="3.5">
+                        <Border Grid.Row="1" Width="7" HorizontalAlignment="Center" Background="{StaticResource AppBackgroundBrush}" CornerRadius="3.5">
                             <Track x:Name="PART_Track" IsDirectionReversed="True">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Style="{StaticResource OrbitScrollPageButtonStyle}" Command="ScrollBar.PageUpCommand" />
