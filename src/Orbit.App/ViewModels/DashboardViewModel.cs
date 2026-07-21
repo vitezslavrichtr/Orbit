@@ -245,6 +245,13 @@ public partial class DashboardViewModel : ObservableObject
         _dispatcher.Invoke(() =>
         {
             IsScanning = e.IsRunning;
+            if (e.Source == "Discord-EmergencyStop")
+            {
+                EmergencyStopActive = true;
+                StatusText = "Emergency Stop Active (Discord)";
+                return;
+            }
+
             StatusText = e.Source == "Discord"
                 ? (e.IsRunning ? "Resumed via Discord" : "Paused via Discord")
                 : (e.IsRunning ? "Scanning Markets..." : "Ready To Scan Markets");

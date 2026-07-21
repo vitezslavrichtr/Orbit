@@ -83,6 +83,7 @@ public sealed class DiscordCommandModule(
 
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Emergency stop triggered via Discord /emergencystop command.");
         await settings.TriggerEmergencyStopAsync();
+        await scanEngine.StopAsync("Discord-EmergencyStop");
         await RespondAsync("Emergency stop activated. Scanning and purchasing are halted.", ephemeral: true);
     }
 
