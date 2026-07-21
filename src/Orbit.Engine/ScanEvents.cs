@@ -38,3 +38,13 @@ public sealed class WatchlistAlertEventArgs(string watchLabel, Listing listing, 
     public Listing Listing { get; } = listing;
     public ProfitBreakdown Profit { get; } = profit;
 }
+
+/// <summary>ScanEngine.IsRunning changed. Carries WHO changed it (the Dashboard's own Start/Stop
+/// button vs. a Discord /pause or /resume command) so a UI that only calls StartAsync/StopAsync
+/// on its own button click can still stay in sync when something else outside it flips the
+/// engine's state — and can say specifically where the change came from.</summary>
+public sealed class ScanRunningStateChangedEventArgs(bool isRunning, string source) : EventArgs
+{
+    public bool IsRunning { get; } = isRunning;
+    public string Source { get; } = source;
+}

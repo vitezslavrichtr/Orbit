@@ -51,6 +51,7 @@ public sealed class ScanEngine(
     public event EventHandler<ScanCompletedEventArgs>? ScanCompleted;
     public event EventHandler<ScanErrorEventArgs>? ScanError;
     public event EventHandler<WatchlistAlertEventArgs>? WatchlistAlertRaised;
+    public event EventHandler<ScanRunningStateChangedEventArgs>? RunningStateChanged;
 
     // Per-entry cooldown so a watched skin that keeps matching every scan alerts at most once
     // per window instead of firing a notification every 30 seconds.
@@ -62,17 +63,22 @@ public sealed class ScanEngine(
         remove => purchaseExecutor.PurchaseOccurred -= value;
     }
 
-    public Task StartAsync()
+    /// <param name="source">Who's starting the scanner — "Dashboard" for the Start/Stop button,
+    /// "Discord" for a /resume command. Purely descriptive: forwarded verbatim on
+    /// RunningStateChanged so a listener (the Dashboard) can react differently depending on
+    /// whether IT was the one that made this call or something else did.</param>
+    public Task StartAsync(string source = "Dashboard")
     {
         if (IsRunning) return Task.CompletedTask;
 
         _loopCts = new CancellationTokenSource();
         IsRunning = true;
         _loopTask = RunLoopAsync(_loopCts.Token);
+        RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(true, source));
         return Task.CompletedTask;
     }
 
-    public async Task StopAsync()
+    public async Task StopAsync(string source = "Dashboard")
     {
         if (!IsRunning) return;
         _loopCts?.Cancel();
@@ -85,6 +91,7 @@ public sealed class ScanEngine(
         // RunLoopAsync logs "Scanning started." on entry but nothing logged the other half of that
         // pair — a manual Stop (or the app exiting mid-scan) left no trace at all in the Activity Log.
         await activityLog.LogAsync(ActivityEventType.ScanStopped, "Scanning stopped.");
+        RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(false, source));
     }
 
     private async Task RunLoopAsync(CancellationToken ct)

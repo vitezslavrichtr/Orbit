@@ -93,6 +93,7 @@ public partial class DashboardViewModel : ObservableObject
         _scanEngine.ScanCompleted += OnScanCompleted;
         _scanEngine.ScanError += OnScanError;
         _scanEngine.PurchaseOccurred += OnPurchaseOccurred;
+        _scanEngine.RunningStateChanged += OnRunningStateChanged;
 
         Currency = _settingsService.ScanSettings.DisplayCurrency;
         EmergencyStopActive = _settingsService.SafetySettings.EmergencyStop;
@@ -230,6 +231,24 @@ public partial class DashboardViewModel : ObservableObject
     {
         // Full detail is logged to the Activity Log; the status bar only has room for a short pointer to it.
         _dispatcher.Invoke(() => StatusText = "Scan issue — check Activity Log");
+    }
+
+    /// <summary>
+    /// Keeps the Start/Stop button and status bar in sync when something OTHER than this button
+    /// changes whether the scanner is running — namely a Discord /pause or /resume command,
+    /// which calls ScanEngine directly and has no other way to tell this page about it. Also
+    /// fires for this button's own clicks (ToggleScanAsync calls StartAsync/StopAsync too), which
+    /// is harmless: it sets the same text ToggleScanAsync's own follow-up line already sets.
+    /// </summary>
+    private void OnRunningStateChanged(object? sender, ScanRunningStateChangedEventArgs e)
+    {
+        _dispatcher.Invoke(() =>
+        {
+            IsScanning = e.IsRunning;
+            StatusText = e.Source == "Discord"
+                ? (e.IsRunning ? "Resumed via Discord" : "Paused via Discord")
+                : (e.IsRunning ? "Scanning Markets..." : "Ready To Scan Markets");
+        });
     }
 
     private void OnPurchaseOccurred(object? sender, PurchaseEventArgs e)

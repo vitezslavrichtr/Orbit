@@ -53,7 +53,7 @@ public sealed class DiscordCommandModule(
             return;
         }
 
-        await scanEngine.StopAsync();
+        await scanEngine.StopAsync("Discord");
         await RespondAsync("Scanner paused.", ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Scanner paused via Discord /pause command.");
     }
@@ -67,7 +67,7 @@ public sealed class DiscordCommandModule(
             return;
         }
 
-        await scanEngine.StartAsync();
+        await scanEngine.StartAsync("Discord");
         await RespondAsync("Scanner resumed.", ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Scanner resumed via Discord /resume command.");
     }
