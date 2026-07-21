@@ -12,6 +12,54 @@
          Settings and Info pages. -->
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel VerticalAlignment="Top" Margin="25,12,34,0">
+            <!-- Local (non-Discord) notifications — moved here from Settings → Scan so every
+                 notification control lives on one page, next to a standalone Windows-notifications
+                 toggle. -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Notifications" Style="{StaticResource KickerStyle}" />
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Desktop Notifications" />
+                            <TextBlock Text="Windows notification when a purchase needs approval or completes"
+                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                      IsChecked="{Binding DesktopNotifications}" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Sound Alerts" />
+                            <TextBlock Text="Play a sound for purchases and pending approvals"
+                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                      IsChecked="{Binding SoundAlerts}" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Notify On Every Match" />
+                            <TextBlock Text="Also alert when a listing merely passes your filters, not just on a purchase (can be noisy)"
+                                       Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
+                                      IsChecked="{Binding NotifyOnMatch}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                 <StackPanel>
                     <TextBlock Text="Discord Notifications" Style="{StaticResource KickerStyle}" />
@@ -150,6 +198,21 @@
                         <Button Content="Test DM" Style="{StaticResource GhostButtonStyle}" Command="{Binding TestDmCommand}" Margin="0,0,8,0" />
                         <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                     </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Backup: exports/imports every non-secret setting (scan, safety, filters, presets)
+                 — moved here from Settings → Scan so it sits next to the notification preferences
+                 it backs up. API keys stay in the encrypted vault and are never exported. -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Backup" Style="{StaticResource KickerStyle}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="Export Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ExportSettingsCommand}" Margin="0,0,8,0" />
+                        <Button Content="Import Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ImportSettingsCommand}" />
+                    </StackPanel>
+                    <TextBlock Text="API keys are stored encrypted on this PC and are never part of an export."
+                               Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" />
                 </StackPanel>
             </Border>
         </StackPanel>

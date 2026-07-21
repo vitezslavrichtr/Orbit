@@ -310,68 +310,6 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
-                    <StackPanel>
-                        <TextBlock Text="Notifications" Style="{StaticResource KickerStyle}" />
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Desktop Notifications" />
-                                <TextBlock Text="Windows notification when a purchase needs approval or completes"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
-                                          IsChecked="{Binding DesktopNotifications}" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Sound Alerts" />
-                                <TextBlock Text="Play a sound for purchases and pending approvals"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
-                                          IsChecked="{Binding SoundAlerts}" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Notify On Every Match" />
-                                <TextBlock Text="Also alert when a listing merely passes your filters (can be noisy)"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
-                                          IsChecked="{Binding NotifyOnMatch}" />
-                        </Grid>
-
-                        <TextBlock Text="Discord notifications are configured on the Profile page (account icon, top right)."
-                                   Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
-
-                <!-- Backup: exports/imports every non-secret setting (scan, safety, filters,
-                     presets). API keys stay in the encrypted vault and are never exported. -->
-                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
-                    <StackPanel>
-                        <TextBlock Text="Backup" Style="{StaticResource KickerStyle}" />
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Export Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ExportSettingsCommand}" Margin="0,0,8,0" />
-                            <Button Content="Import Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ImportSettingsCommand}" />
-                        </StackPanel>
-                        <TextBlock Text="API keys are stored encrypted on this PC and are never part of an export."
-                                   Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,8,0,0" />
-                    </StackPanel>
-                </Border>
-
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />

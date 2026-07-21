@@ -1,3 +1,5 @@
+using System.IO;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Orbit.App.Services;
@@ -8,12 +10,23 @@ using Orbit.Security;
 
 namespace Orbit.App.ViewModels;
 
+/// <summary>Everything a settings backup contains. Secrets (API keys) live in the DPAPI vault
+/// and are deliberately never part of an export.</summary>
+public sealed record ExportedSettings(
+    ScanSettings? Scan,
+    SafetySettings? Safety,
+    FilterCriteria? Filter,
+    Dictionary<string, FilterCriteria>? Presets);
+
 /// <summary>
 /// The Profile page (opened via the account button): owns the two Discord notification delivery
 /// channels — an outgoing webhook to a channel, and a persistent bot that sends direct messages
 /// (with interactive Approve/Reject buttons, slash commands, daily summaries and heartbeats) —
 /// each with its own enable toggle and a test button that exercises whatever is currently typed
-/// (not necessarily saved yet), so either can be verified before committing to it.
+/// (not necessarily saved yet), so either can be verified before committing to it. Also owns local
+/// (non-Discord) notification preferences and the settings backup/restore actions — grouped here
+/// rather than on the Scan tab so every notification-related and account-adjacent control lives
+/// in one place.
 /// </summary>
 public partial class ProfileViewModel : ObservableObject
 {
@@ -47,6 +60,12 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] private bool _heartbeatEnabled;
     [ObservableProperty] private int _heartbeatIntervalMinutes = 360;
     [ObservableProperty] private int _approvalTimeoutMinutes = 15;
+
+    // Local (non-Discord) notifications — moved here from the Scan tab so every notification
+    // control, Discord or not, lives on one page.
+    [ObservableProperty] private bool _desktopNotifications = true;
+    [ObservableProperty] private bool _soundAlerts = true;
+    [ObservableProperty] private bool _notifyOnMatch;
 
     public string BotTokenPlaceholderOrMasked => string.IsNullOrEmpty(MaskedBotToken) ? "Bot token..." : MaskedBotToken;
 
@@ -92,6 +111,9 @@ public partial class ProfileViewModel : ObservableObject
         HeartbeatEnabled = s.DiscordHeartbeatEnabled;
         HeartbeatIntervalMinutes = s.DiscordHeartbeatIntervalMinutes;
         ApprovalTimeoutMinutes = s.DiscordApprovalTimeoutMinutes;
+        DesktopNotifications = s.DesktopNotifications;
+        SoundAlerts = s.SoundAlerts;
+        NotifyOnMatch = s.NotifyOnMatch;
     }
 
     private void RefreshMaskedBotToken()
@@ -119,9 +141,10 @@ public partial class ProfileViewModel : ObservableObject
                 MaxPurchasesPerScan = current.MaxPurchasesPerScan,
                 MaxPurchasesPerDay = current.MaxPurchasesPerDay,
                 DisplayCurrency = current.DisplayCurrency,
-                DesktopNotifications = current.DesktopNotifications,
-                SoundAlerts = current.SoundAlerts,
-                NotifyOnMatch = current.NotifyOnMatch,
+                SalesHistoryWindowDays = current.SalesHistoryWindowDays,
+                DesktopNotifications = DesktopNotifications,
+                SoundAlerts = SoundAlerts,
+                NotifyOnMatch = NotifyOnMatch,
                 DiscordNotificationsEnabled = DiscordEnabled,
                 DiscordWebhookUrl = DiscordWebhookUrl.Trim(),
                 DiscordDmEnabled = DmEnabled,
@@ -235,4 +258,93 @@ public partial class ProfileViewModel : ObservableObject
             : $"Test failed: {message}.";
         DmStatusIsError = !ok;
     }
+
+    [RelayCommand]
+    private async Task ExportSettingsAsync()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "JSON files|*.json",
+            FileName = "orbit-settings.json",
+            Title = "Export Orbit settings",
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var payload = new ExportedSettings(
+                StripSecrets(_settingsService.ScanSettings),
+                _settingsService.SafetySettings,
+                _settingsService.FilterCriteria,
+                await _settingsService.GetFilterPresetsAsync());
+            await File.WriteAllTextAsync(dialog.FileName,
+                JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            SetBothStatus("Settings exported (API keys and Discord webhook are never included).", isError: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetBothStatus($"Export failed: {ex.Message}", isError: true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportSettingsAsync()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "JSON files|*.json",
+            Title = "Import Orbit settings",
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var json = await File.ReadAllTextAsync(dialog.FileName);
+            var payload = JsonSerializer.Deserialize<ExportedSettings>(json);
+            if (payload is null) throw new JsonException("Empty file.");
+
+            if (payload.Scan is { } scan) await _settingsService.SaveScanSettingsAsync(scan);
+            if (payload.Safety is { } safety) await _settingsService.SaveSafetySettingsAsync(safety);
+            if (payload.Filter is { } filter) await _settingsService.SaveFilterCriteriaAsync(filter);
+            if (payload.Presets is { } presets) await _settingsService.SaveFilterPresetsAsync(presets);
+
+            SetBothStatus("Settings imported.", isError: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            SetBothStatus("Import failed: not a valid Orbit settings file.", isError: true);
+        }
+    }
+
+    /// <summary>
+    /// Copy of the scan settings with the Discord webhook URL (a bearer credential — anyone
+    /// holding it can post to or delete the channel) and user id blanked, so a shared settings
+    /// backup keeps the "no secrets in the export" promise the UI makes.
+    /// </summary>
+    private static ScanSettings StripSecrets(ScanSettings s) => new()
+    {
+        ScanInterval = s.ScanInterval,
+        MaxPurchasesPerScan = s.MaxPurchasesPerScan,
+        MaxPurchasesPerDay = s.MaxPurchasesPerDay,
+        DisplayCurrency = s.DisplayCurrency,
+        SalesHistoryWindowDays = s.SalesHistoryWindowDays,
+        DesktopNotifications = s.DesktopNotifications,
+        SoundAlerts = s.SoundAlerts,
+        NotifyOnMatch = s.NotifyOnMatch,
+        // Discord webhook URL and user id are blanked (both are effectively bearer identifiers);
+        // every other Discord preference is exported so an import restores the user's full setup.
+        DiscordNotificationsEnabled = s.DiscordNotificationsEnabled,
+        DiscordWebhookUrl = "",
+        DiscordDmEnabled = s.DiscordDmEnabled,
+        DiscordUserId = "",
+        DiscordNotifyApprovalNeeded = s.DiscordNotifyApprovalNeeded,
+        DiscordNotifyPurchaseCompleted = s.DiscordNotifyPurchaseCompleted,
+        DiscordNotifyPurchaseFailed = s.DiscordNotifyPurchaseFailed,
+        DiscordNotifyWatchlist = s.DiscordNotifyWatchlist,
+        DiscordNotifyApiError = s.DiscordNotifyApiError,
+        DiscordApprovalTimeoutMinutes = s.DiscordApprovalTimeoutMinutes,
+        DiscordDailySummaryEnabled = s.DiscordDailySummaryEnabled,
+        DiscordHeartbeatEnabled = s.DiscordHeartbeatEnabled,
+        DiscordHeartbeatIntervalMinutes = s.DiscordHeartbeatIntervalMinutes,
+    };
 }
