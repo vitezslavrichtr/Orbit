@@ -13,6 +13,6 @@ internal static class DiscordFooter
     {
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         var versionText = version is null ? "v?" : $"v{version.Major}.{version.Minor}.{version.Build}";
-        return $"Orbit — CS2 Arbitrage Scanner • {versionText}";
+        return $"Orbit • {versionText}";
     }
 }

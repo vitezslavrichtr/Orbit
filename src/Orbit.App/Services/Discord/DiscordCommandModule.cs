@@ -199,11 +199,36 @@ public sealed class DiscordCommandModule(
                 $"Discord opportunity for {opportunity!.Listing.SkinName} dismissed.");
         }
 
+        var dismissedEmbed = BuildDismissedEmbed(Context.Interaction);
         await Context.Interaction.ModifyOriginalResponseAsync(m =>
         {
-            m.Content = "Dismissed.";
+            m.Embed = dismissedEmbed;
             m.Components = new ComponentBuilder().Build();
         });
+    }
+
+    /// <summary>Turns the original embed into a red, no-longer-clickable "Dismissed" card —
+    /// same item/price/float fields, kept as a record of what was dismissed, but the title no
+    /// longer links out to the listing. Rebuilt field-by-field (rather than a URL-clearing edit
+    /// of the original) since Discord.Net's IEmbed has no mutable builder conversion.</summary>
+    private static Embed? BuildDismissedEmbed(IDiscordInteraction interaction)
+    {
+        if (interaction is not SocketMessageComponent component || component.Message.Embeds.Count == 0)
+            return null;
+
+        var original = component.Message.Embeds.First();
+        var builder = new EmbedBuilder()
+            .WithTitle("❌ Dismissed.")
+            .WithColor(new Color((uint)DiscordEmbedFormatter.ColorRed))
+            .WithTimestamp(original.Timestamp ?? DateTimeOffset.UtcNow);
+
+        if (original.Description is not null) builder.WithDescription(original.Description);
+        if (original.Author is { } author) builder.WithAuthor(author.Name, author.IconUrl, author.Url);
+        if (original.Footer is { } footer) builder.WithFooter(footer.Text, footer.IconUrl);
+        if (original.Thumbnail is { } thumbnail) builder.WithThumbnailUrl(thumbnail.Url);
+        foreach (var field in original.Fields) builder.AddField(field.Name, field.Value, field.Inline);
+
+        return builder.Build();
     }
 
     /// <summary>Belt-and-suspenders check alongside the GUID token itself: confirms the click
