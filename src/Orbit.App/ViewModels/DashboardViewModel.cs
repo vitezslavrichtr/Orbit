@@ -27,9 +27,8 @@ public partial class DashboardViewModel : ObservableObject
     /// shell handles the actual navigation since this VM has no notion of other pages.</summary>
     public event EventHandler? ApiKeySetupRequested;
 
-    /// <summary>Raised when the user clicks the currency label — same "shell handles
-    /// navigation" pattern as above, routing to Settings where DisplayCurrency lives.</summary>
-    public event EventHandler? CurrencySettingsRequested;
+    /// <summary>Every currency the inline picker (opened by clicking the currency pill) offers.</summary>
+    public IReadOnlyList<string> SupportedCurrencies => DiscordEmbedFormatter.SupportedCurrencies;
 
     private const int MaxVisibleListings = 5;
 
@@ -52,6 +51,7 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private string _statusText = "Ready To Scan Markets";
     [ObservableProperty] private string _currency = "USD";
+    [ObservableProperty] private bool _isCurrencyPickerOpen;
     [ObservableProperty] private decimal _periodValue;
     [ObservableProperty] private decimal _periodChangePercent;
     [ObservableProperty] private string _periodValueLabel = "0.00";
@@ -94,6 +94,9 @@ public partial class DashboardViewModel : ObservableObject
         _scanEngine.ScanError += OnScanError;
         _scanEngine.PurchaseOccurred += OnPurchaseOccurred;
         _scanEngine.RunningStateChanged += OnRunningStateChanged;
+        // Otherwise, changing the currency from Settings' own dropdown would leave this pill
+        // showing the stale value until the app restarted.
+        _settingsService.SettingsChanged += (_, _) => _dispatcher.Invoke(() => Currency = _settingsService.ScanSettings.DisplayCurrency);
 
         Currency = _settingsService.ScanSettings.DisplayCurrency;
         EmergencyStopActive = _settingsService.SafetySettings.EmergencyStop;
@@ -116,7 +119,16 @@ public partial class DashboardViewModel : ObservableObject
     private void GoToApiSetup() => ApiKeySetupRequested?.Invoke(this, EventArgs.Empty);
 
     [RelayCommand]
-    private void GoToCurrencySettings() => CurrencySettingsRequested?.Invoke(this, EventArgs.Empty);
+    private void ToggleCurrencyPicker() => IsCurrencyPickerOpen = !IsCurrencyPickerOpen;
+
+    [RelayCommand]
+    private async Task SelectCurrencyAsync(string currency)
+    {
+        IsCurrencyPickerOpen = false;
+        if (currency == Currency) return;
+        Currency = currency;
+        await _settingsService.SetDisplayCurrencyAsync(currency);
+    }
 
     private async Task RefreshPendingApprovalsAsync()
     {
@@ -337,15 +349,16 @@ public partial class DashboardViewModel : ObservableObject
         });
     }
 
-    /// <summary>Suffix symbol per the reference design ("24.13€"); falls back to the code.</summary>
-    private static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
+    /// <summary>Suffix symbol per the reference design ("24.13€"). Sources the actual symbol
+    /// from DiscordEmbedFormatter (the one shared list, so a new currency never has to be added
+    /// in two places) and adds a separating space only for multi-character symbols/codes —
+    /// "24.13€" but "24.13 Kč" / "24.13 CHF".</summary>
+    private static string CurrencySymbol(string currency)
     {
-        "USD" => "$",
-        "EUR" => "€",
-        "GBP" => "£",
-        "CZK" => " Kč",
-        _ => $" {currency}",
-    };
+        var symbol = DiscordEmbedFormatter.CurrencySymbol(currency).Trim();
+        if (symbol.Length == 0) return $" {currency}";
+        return symbol.Length > 1 ? $" {symbol}" : symbol;
+    }
 
     /// <summary>Cumulative realized profit over the range — a real equity curve, keyed on each
     /// item's sale date and summing its realized (fee-adjusted) profit.</summary>

@@ -237,13 +237,13 @@ public sealed class DiscordCommandModule(
 
         if (result.Entity?.Status is PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled)
         {
+            // No buttons needed: the rebuilt embed already carries the "🔍 Inspect" field forward
+            // (a plain markdown link survives steam:// fine — only Link BUTTONS reject it) from
+            // the original message's fields.
             await Context.Interaction.ModifyOriginalResponseAsync(m =>
             {
                 m.Embed = RebuildEmbed(Context.Interaction, "✅ Purchased", DiscordEmbedFormatter.ColorGreen);
-                var builder = new ComponentBuilder();
-                if (!string.IsNullOrWhiteSpace(opportunity.Listing.InspectUrl))
-                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: opportunity.Listing.InspectUrl, emote: new Emoji("🔍"));
-                m.Components = builder.Build();
+                m.Components = new ComponentBuilder().Build();
             });
             return;
         }

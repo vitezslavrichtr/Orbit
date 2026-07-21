@@ -103,7 +103,7 @@ public partial class PortfolioViewModel : ObservableObject
         {
             var mode = _settings.SafetySettings.TradeMode;
             ModeLabel = mode == TradeMode.Live ? "Live" : "Simulation (paper)";
-            var symbol = CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
+            var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
 
             var view = await _portfolio.BuildAsync(mode);
             var s = view.Summary;
@@ -204,12 +204,4 @@ public partial class PortfolioViewModel : ObservableObject
         var sign = signed && value >= 0 ? "+" : value < 0 ? "-" : "";
         return $"{sign}{symbol}{Math.Abs(value):0.00}";
     }
-
-    private static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
-    {
-        "USD" => "$",
-        "EUR" => "€",
-        "GBP" => "£",
-        _ => "",
-    };
 }

@@ -21,6 +21,7 @@
     <Resource Include="Assets\**\*.svg" />
     <Resource Include="Assets\**\*.png" />
     <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Fonts\*.otf" />
     <Resource Include="Assets\Icon\*.ico" />
   </ItemGroup>
 

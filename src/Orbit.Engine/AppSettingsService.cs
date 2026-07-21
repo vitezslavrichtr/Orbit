@@ -42,6 +42,39 @@ public sealed class AppSettingsService(SettingsRepository settingsRepository, Ac
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Updates just DisplayCurrency, carrying every other ScanSettings field through
+    /// unchanged. The single place that does this copy, so a caller that only cares about the
+    /// currency (e.g. the Dashboard's inline picker) never needs its own exhaustive field list —
+    /// exactly the kind of hand-copied list that has silently clobbered other fields before.</summary>
+    public Task SetDisplayCurrencyAsync(string currency, CancellationToken ct = default)
+    {
+        var existing = ScanSettings;
+        return SaveScanSettingsAsync(new ScanSettings
+        {
+            ScanInterval = existing.ScanInterval,
+            MaxPurchasesPerScan = existing.MaxPurchasesPerScan,
+            MaxPurchasesPerDay = existing.MaxPurchasesPerDay,
+            DisplayCurrency = currency,
+            SalesHistoryWindowDays = existing.SalesHistoryWindowDays,
+            DesktopNotifications = existing.DesktopNotifications,
+            SoundAlerts = existing.SoundAlerts,
+            NotifyOnMatch = existing.NotifyOnMatch,
+            DiscordNotificationsEnabled = existing.DiscordNotificationsEnabled,
+            DiscordWebhookUrl = existing.DiscordWebhookUrl,
+            DiscordDmEnabled = existing.DiscordDmEnabled,
+            DiscordUserId = existing.DiscordUserId,
+            DiscordNotifyApprovalNeeded = existing.DiscordNotifyApprovalNeeded,
+            DiscordNotifyPurchaseCompleted = existing.DiscordNotifyPurchaseCompleted,
+            DiscordNotifyPurchaseFailed = existing.DiscordNotifyPurchaseFailed,
+            DiscordNotifyWatchlist = existing.DiscordNotifyWatchlist,
+            DiscordNotifyApiError = existing.DiscordNotifyApiError,
+            DiscordApprovalTimeoutMinutes = existing.DiscordApprovalTimeoutMinutes,
+            DiscordDailySummaryEnabled = existing.DiscordDailySummaryEnabled,
+            DiscordHeartbeatEnabled = existing.DiscordHeartbeatEnabled,
+            DiscordHeartbeatIntervalMinutes = existing.DiscordHeartbeatIntervalMinutes,
+        }, ct);
+    }
+
     public async Task SaveSafetySettingsAsync(SafetySettings settings, CancellationToken ct = default)
     {
         SafetySettings = settings;

@@ -50,7 +50,7 @@ public partial class StatisticsViewModel : ObservableObject
         IsLoading = true;
         try
         {
-            var symbol = CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
+            var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
             var s = await _statistics.BuildAsync(SelectedPeriod);
 
             TotalScansLabel = s.TotalScans.ToString("N0");
@@ -81,12 +81,4 @@ public partial class StatisticsViewModel : ObservableObject
             IsLoading = false;
         }
     }
-
-    private static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
-    {
-        "USD" => "$",
-        "EUR" => "€",
-        "GBP" => "£",
-        _ => "",
-    };
 }

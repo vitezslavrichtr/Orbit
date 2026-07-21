@@ -306,7 +306,8 @@
                         <TextBlock Text="MAX PURCHASES PER DAY" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding MaxPurchasesPerDay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
                         <TextBlock Text="DISPLAY CURRENCY" Style="{StaticResource FieldLabelStyle}" />
-                        <TextBox Text="{Binding DisplayCurrency, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                        <ComboBox ItemsSource="{Binding SupportedCurrencies}" SelectedItem="{Binding DisplayCurrency}"
+                                  Style="{StaticResource FieldComboBoxStyle}" />
                     </StackPanel>
                 </Border>
 

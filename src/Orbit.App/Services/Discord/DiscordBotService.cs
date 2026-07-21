@@ -273,13 +273,12 @@ public sealed class DiscordBotService : IAsyncDisposable
 
         if (request.ApprovalPurchaseId is { } purchaseId)
         {
-            var builder = new ComponentBuilder()
+            components = new ComponentBuilder()
                 .WithButton("Approve", $"orbit_approve:{purchaseId}", ButtonStyle.Success, emote: new Emoji("✅"))
-                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger, emote: new Emoji("❌"));
-            AddInspectButton(builder, request.Embed.InspectUrl);
-            components = builder.Build();
+                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger, emote: new Emoji("❌"))
+                .Build();
         }
-        else if (request.BuyNowListing is { } listing)
+        else if (request.BuyNowListing is not null)
         {
             // A GUID, not an incrementing counter: the counter resets to 0 on every restart, so an
             // old still-live button from a previous run could resolve to a brand-new, unrelated
@@ -287,11 +286,10 @@ public sealed class DiscordBotService : IAsyncDisposable
             // buying the wrong item. A process-scoped GUID makes that collision practically
             // impossible regardless of restarts.
             opportunityToken = Guid.NewGuid().ToString("N");
-            var builder = new ComponentBuilder()
+            components = new ComponentBuilder()
                 .WithButton("Buy Now", $"orbit_buynow:{opportunityToken}", ButtonStyle.Success, emote: new Emoji("🛒"))
-                .WithButton("Dismiss", $"orbit_dismiss:{opportunityToken}", ButtonStyle.Danger, emote: new Emoji("❌"));
-            AddInspectButton(builder, listing.InspectUrl);
-            components = builder.Build();
+                .WithButton("Dismiss", $"orbit_dismiss:{opportunityToken}", ButtonStyle.Danger, emote: new Emoji("❌"))
+                .Build();
         }
 
         var message = await dm.SendMessageAsync(embed: embed, components: components, options: options);
@@ -307,12 +305,6 @@ public sealed class DiscordBotService : IAsyncDisposable
             _pendingOpportunities[token] = new PendingOpportunity(
                 opportunityListing, message, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(timeoutMinutes));
         }
-    }
-
-    private static void AddInspectButton(ComponentBuilder builder, string? inspectUrl)
-    {
-        if (string.IsNullOrWhiteSpace(inspectUrl)) return;
-        builder.WithButton("Inspect", style: ButtonStyle.Link, url: inspectUrl, emote: new Emoji("🔍"));
     }
 
     /// <summary>Registers a fresh pending opportunity for an already-sent message — used when a

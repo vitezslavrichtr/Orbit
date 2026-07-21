@@ -272,10 +272,22 @@ public class DiscordEmbedFormatterTests
     [InlineData("usd", "$")]
     [InlineData("EUR", "€")]
     [InlineData("GBP", "£")]
+    [InlineData("CZK", "Kč ")]
+    [InlineData("CHF", "CHF ")]
+    [InlineData("BTC", "₿")]
+    [InlineData("ETH", "Ξ")]
+    [InlineData("SOL", "◎")]
+    [InlineData("USDT", "₮")]
     [InlineData("JPY", "")]
     public void CurrencySymbol_MapsKnownCurrenciesCaseInsensitively(string currency, string expected)
     {
         Assert.Equal(expected, DiscordEmbedFormatter.CurrencySymbol(currency));
+    }
+
+    [Fact]
+    public void SupportedCurrencies_MatchesTheAgreedList()
+    {
+        Assert.Equal(["CZK", "USD", "EUR", "CHF", "BTC", "ETH", "SOL", "USDT"], DiscordEmbedFormatter.SupportedCurrencies);
     }
 
     [Fact]

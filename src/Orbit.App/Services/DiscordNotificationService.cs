@@ -260,7 +260,15 @@ public sealed class DiscordNotificationService(
 
     private static object BuildWebhookPayload(EmbedContent content)
     {
-        var payload = new Dictionary<string, object?>
+        // Deliberately a text field, not a Link button: Discord's Components API only allows
+        // http/https/discord URLs on a Link button and rejects (failing the whole send) anything
+        // else — and a CS2 inspect link is always steam://. Embed field text has no such
+        // restriction, so it's appended to the field list here instead.
+        var fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToList();
+        if (content.InspectUrl is not null)
+            fields.Add(new { name = "🔍 Inspect", value = $"[Open in-game]({content.InspectUrl})", inline = false });
+
+        return new Dictionary<string, object?>
         {
             ["embeds"] = new[]
             {
@@ -272,32 +280,12 @@ public sealed class DiscordNotificationService(
                     url = content.Url,
                     thumbnail = content.ThumbnailUrl is null ? null : new { url = content.ThumbnailUrl },
                     color = content.Color,
-                    fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToArray(),
+                    fields = fields.ToArray(),
                     footer = new { text = DiscordFooter.Text },
                     timestamp = content.Timestamp.ToString("o"),
                 },
             },
         };
-
-        // A Link-style button needs no interactions endpoint at all — Discord opens the URL
-        // client-side, so a bare webhook (which can't receive interactions) can still safely
-        // carry one, unlike Approve/Reject which only the gateway-connected bot can handle.
-        if (!string.IsNullOrWhiteSpace(content.InspectUrl))
-        {
-            payload["components"] = new object[]
-            {
-                new
-                {
-                    type = 1,
-                    components = new object[]
-                    {
-                        new { type = 2, style = 5, label = "Inspect", url = content.InspectUrl, emoji = new { name = "🔍" } },
-                    },
-                },
-            };
-        }
-
-        return payload;
     }
 
     private static bool IsValidWebhookUrl(string url) =>

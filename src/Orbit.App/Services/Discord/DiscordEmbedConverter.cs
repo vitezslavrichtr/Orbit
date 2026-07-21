@@ -22,6 +22,12 @@ internal static class DiscordEmbedConverter
         if (content.Url is not null) builder.WithUrl(content.Url);
         foreach (var field in content.Fields) builder.AddField(field.Name, field.Value, field.Inline);
 
+        // Deliberately a text field, not a Link button: Discord's Components API only allows
+        // http/https/discord URLs on a Link button and throws (killing the whole send) on
+        // anything else — and a CS2 inspect link is always steam://. Embed field text has no
+        // such restriction.
+        if (content.InspectUrl is not null) builder.AddField("🔍 Inspect", $"[Open in-game]({content.InspectUrl})", false);
+
         return builder.Build();
     }
 }

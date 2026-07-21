@@ -15,6 +15,8 @@ public partial class ScanTabViewModel : ObservableObject
     [ObservableProperty] private string _displayCurrency = "USD";
     [ObservableProperty] private string _saveStatus = "";
 
+    public IReadOnlyList<string> SupportedCurrencies => DiscordEmbedFormatter.SupportedCurrencies;
+
     public ScanTabViewModel(AppSettingsService settingsService)
     {
         _settingsService = settingsService;

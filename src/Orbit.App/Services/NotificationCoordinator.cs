@@ -21,6 +21,7 @@ namespace Orbit.App.Services;
 /// </summary>
 public sealed class NotificationCoordinator : IDisposable
 {
+    private readonly ScanEngine _engine;
     private readonly AppSettingsService _settings;
     private readonly DiscordNotificationService _discord;
     private readonly DiscordBotService _bot;
@@ -56,6 +57,7 @@ public sealed class NotificationCoordinator : IDisposable
 
     public NotificationCoordinator(ScanEngine engine, AppSettingsService settings, DiscordNotificationService discord, DiscordBotService bot)
     {
+        _engine = engine;
         _settings = settings;
         _discord = discord;
         _bot = bot;
@@ -86,15 +88,19 @@ public sealed class NotificationCoordinator : IDisposable
     }
 
     /// <summary>
-    /// Closing the window only hides it — Orbit (and any Live/AutoBuy scanning) keeps running in
-    /// the tray, but nothing ever told a first-time user that. Call once, right before the first
-    /// Hide(); a no-op every time after.
+    /// Closing the window only hides it — Orbit keeps running in the tray either way, but
+    /// nothing ever told a first-time user that. Call once, right before the first Hide(); a
+    /// no-op every time after. The wording checks IsRunning at the moment it's shown, since it
+    /// used to claim scanning was ongoing even when the scanner was stopped/paused.
     /// </summary>
     public void ShowFirstHideNoticeOnce()
     {
         if (_firstHideNoticeShown) return;
         _firstHideNoticeShown = true;
-        ShowToast("Orbit is still running", "Scanning continues in the background — right-click the tray icon to exit.", playSound: false);
+        var body = _engine.IsRunning
+            ? "It'll keep scanning in the background — right-click the tray icon to quit for good."
+            : "It's just sitting in the tray for now — right-click the icon to quit for good.";
+        ShowToast("Orbit's still here", body, playSound: false);
     }
 
     private void OnWatchlistAlert(object? sender, WatchlistAlertEventArgs e)

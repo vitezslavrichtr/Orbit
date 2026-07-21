@@ -3,11 +3,11 @@
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!--
-        Manrope (bundled under Assets/Fonts), the genuine static-weight files the project
-        owner supplied at Font/Manrope/Manrope-SemiBold.ttf and Manrope-ExtraBold.ttf. Only
-        two weights are used app-wide: SemiBold (default body/UI text) and ExtraBold
-        (headings, big numbers, buttons) — no other weight is used anywhere. The app briefly
-        used Funnel Sans in between; the project owner asked to go back to Manrope.
+        Manrope (bundled under Assets/Fonts), the genuine static-weight OTF files the project
+        owner supplied (manrope.semibold.otf / manrope.extrabold.otf). Only two weights are
+        used app-wide: SemiBold (default body/UI text) and ExtraBold (headings, big numbers,
+        buttons) — no other weight is used anywhere. The app briefly used Funnel Sans in
+        between, then TTF Manrope; the project owner asked to move to these OTF files.
 
         IMPORTANT WPF gotcha: many multi-weight font families carry the SAME typographic
         family name (name ID 16) across weights, differing only by subfamily — WPF groups
