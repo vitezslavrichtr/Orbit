@@ -40,6 +40,7 @@ public sealed class DiscordBotService : IAsyncDisposable
 
     private readonly Channel<DiscordDmRequest> _outbox = Channel.CreateUnbounded<DiscordDmRequest>();
     private readonly ConcurrentDictionary<int, PendingApproval> _pendingApprovals = new();
+    private readonly ConcurrentDictionary<string, PendingOpportunity> _pendingOpportunities = new();
 
     private CancellationTokenSource? _lifetimeCts;
     private Task? _drainTask;
@@ -55,6 +56,16 @@ public sealed class DiscordBotService : IAsyncDisposable
     public event EventHandler<DiscordConnectionState>? ConnectionStateChanged;
 
     private sealed record PendingApproval(IUserMessage Message, DateTimeOffset ExpiresAt);
+
+    /// <summary>A "Buy Now" opportunity waiting on a Discord click — the Listing snapshot from the
+    /// moment the alert was sent, kept only in memory (never persisted, since no PurchaseEntity
+    /// exists yet). Pricing is deliberately NOT cached here: TryPurchaseCandidateAsync always
+    /// recomputes it fresh at click time rather than trusting however old this snapshot is. Keyed
+    /// by a process-scoped GUID (not a restart-resetting counter) specifically so an old, still-
+    /// live button from a previous run can never resolve to a different, unrelated opportunity
+    /// after a restart — if Orbit restarts before the button is clicked, the token simply won't
+    /// resolve at all, and the handler reports the alert as expired.</summary>
+    internal sealed record PendingOpportunity(Listing Listing, IUserMessage Message, DateTimeOffset ExpiresAt);
 
     public DiscordBotService(
         SecretVault vault, ILogger<DiscordBotService> logger, ActivityLogRepository activityLog,
@@ -196,6 +207,13 @@ public sealed class DiscordBotService : IAsyncDisposable
     public ValueTask EnqueueApprovalDmAsync(EmbedContent embed, int purchaseId) =>
         _outbox.Writer.WriteAsync(new DiscordDmRequest(embed, purchaseId));
 
+    /// <summary>Queues an Opportunity Found / Watchlist Hit DM with Buy Now / Dismiss buttons —
+    /// the listing hasn't necessarily gone through PurchaseExecutor yet (it may have been capped
+    /// or skipped by the auto pipeline), so clicking Buy Now re-runs it through
+    /// <see cref="ScanEngine.TryPurchaseCandidateAsync"/> from scratch, pricing included.</summary>
+    public ValueTask EnqueueOpportunityDmAsync(EmbedContent embed, Listing listing) =>
+        _outbox.Writer.WriteAsync(new DiscordDmRequest(embed, null, listing));
+
     private async Task DrainOutboxAsync(CancellationToken ct)
     {
         try
@@ -250,12 +268,29 @@ public sealed class DiscordBotService : IAsyncDisposable
         var embed = request.Embed.ToDiscordEmbed();
 
         MessageComponent? components = null;
+        string? opportunityToken = null;
+
         if (request.ApprovalPurchaseId is { } purchaseId)
         {
-            components = new ComponentBuilder()
-                .WithButton("Approve", $"orbit_approve:{purchaseId}", ButtonStyle.Success)
-                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger)
-                .Build();
+            var builder = new ComponentBuilder()
+                .WithButton("Approve", $"orbit_approve:{purchaseId}", ButtonStyle.Success, emote: new Emoji("✅"))
+                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger, emote: new Emoji("❌"));
+            AddInspectButton(builder, request.Embed.InspectUrl);
+            components = builder.Build();
+        }
+        else if (request.BuyNowListing is { } listing)
+        {
+            // A GUID, not an incrementing counter: the counter resets to 0 on every restart, so an
+            // old still-live button from a previous run could resolve to a brand-new, unrelated
+            // opportunity that happened to get the same small number reused after restart —
+            // buying the wrong item. A process-scoped GUID makes that collision practically
+            // impossible regardless of restarts.
+            opportunityToken = Guid.NewGuid().ToString("N");
+            var builder = new ComponentBuilder()
+                .WithButton("Buy Now", $"orbit_buynow:{opportunityToken}", ButtonStyle.Success, emote: new Emoji("🛒"))
+                .WithButton("Dismiss", $"orbit_dismiss:{opportunityToken}", ButtonStyle.Danger, emote: new Emoji("❌"));
+            AddInspectButton(builder, listing.InspectUrl);
+            components = builder.Build();
         }
 
         var message = await dm.SendMessageAsync(embed: embed, components: components, options: options);
@@ -265,7 +300,55 @@ public sealed class DiscordBotService : IAsyncDisposable
             var timeoutMinutes = Math.Max(1, _settings.ScanSettings.DiscordApprovalTimeoutMinutes);
             _pendingApprovals[id] = new PendingApproval(message, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(timeoutMinutes));
         }
+        else if (opportunityToken is { } token && request.BuyNowListing is { } opportunityListing)
+        {
+            var timeoutMinutes = Math.Max(1, _settings.ScanSettings.DiscordApprovalTimeoutMinutes);
+            _pendingOpportunities[token] = new PendingOpportunity(
+                opportunityListing, message, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(timeoutMinutes));
+        }
     }
+
+    private static void AddInspectButton(ComponentBuilder builder, string? inspectUrl)
+    {
+        if (string.IsNullOrWhiteSpace(inspectUrl)) return;
+        builder.WithButton("Inspect", style: ButtonStyle.Link, url: inspectUrl, emote: new Emoji("🔍"));
+    }
+
+    /// <summary>Atomically claims a pending "Buy Now" opportunity — the first click (or the
+    /// expiry sweep) to touch a given token wins; a rapid double-click on the same button only
+    /// ever triggers one purchase attempt.</summary>
+    internal bool TryTakePendingOpportunity(string token, out PendingOpportunity? opportunity) =>
+        _pendingOpportunities.TryRemove(token, out opportunity);
+
+    /// <summary>Looks up a custom emoji named after the marketplace (case-insensitive, ignoring
+    /// separators — "CSFloat", "CS Float" and "cs-float" all match) across every guild this bot
+    /// is currently a member of, so alert titles can show the marketplace's own emoji instead of
+    /// plain text. Falls back to a generic Unicode emoji if the user hasn't uploaded a matching
+    /// one yet (or the bot isn't connected at all) — self-heals the moment they add it, no
+    /// restart needed.</summary>
+    public string ResolveMarketplaceEmojiTag(Marketplace marketplace)
+    {
+        var wanted = Normalize(marketplace.ToString());
+        foreach (var guild in _client.Guilds)
+        {
+            var match = guild.Emotes.FirstOrDefault(e => Normalize(e.Name) == wanted);
+            if (match is not null) return match.Animated ? $"<a:{match.Name}:{match.Id}>" : $"<:{match.Name}:{match.Id}>";
+        }
+        return FallbackEmoji(marketplace);
+    }
+
+    private static string Normalize(string value) =>
+        new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    private static string FallbackEmoji(Marketplace marketplace) => marketplace switch
+    {
+        Marketplace.CSFloat => "🔷",
+        Marketplace.Waxpeer => "🕯️",
+        Marketplace.Skinport => "⛴️",
+        Marketplace.CsMarketApi => "🏬",
+        Marketplace.PriceEmpire => "👑",
+        _ => "🛒",
+    };
 
     private async Task SweepExpiredApprovalsAsync(CancellationToken ct)
     {
@@ -280,21 +363,62 @@ public sealed class DiscordBotService : IAsyncDisposable
                 if (pending.ExpiresAt > now) continue;
                 if (!_pendingApprovals.TryRemove(purchaseId, out _)) continue;
 
+                // The whole per-entry body — not just the Discord edit — is caught here. A
+                // transient failure logging ONE expired entry (e.g. SQLite momentarily busy) must
+                // not escape this foreach: an uncaught throw would kill _sweepTask for the rest of
+                // the process's life, silently disabling expiry for every other pending entry
+                // (now and in the future) with no visible symptom beyond "buttons never expire."
                 try
                 {
-                    await pending.Message.ModifyAsync(m =>
+                    try
                     {
-                        m.Content = "This approval request expired without a response.";
-                        m.Components = new ComponentBuilder().Build();
-                    });
+                        await pending.Message.ModifyAsync(m =>
+                        {
+                            m.Content = "This approval request expired without a response.";
+                            m.Components = new ComponentBuilder().Build();
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to edit an expired Discord approval message");
+                    }
+
+                    await _activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
+                        $"Discord approval request for purchase #{purchaseId} expired without a response.", ct);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Failed to edit an expired Discord approval message");
+                    _logger.LogWarning(ex, "Failed to process an expired Discord approval");
                 }
+            }
 
-                await _activityLog.LogAsync(ActivityEventType.PurchaseApprovalBlocked,
-                    $"Discord approval request for purchase #{purchaseId} expired without a response.", ct);
+            foreach (var (token, pending) in _pendingOpportunities)
+            {
+                if (pending.ExpiresAt > now) continue;
+                if (!_pendingOpportunities.TryRemove(token, out _)) continue;
+
+                try
+                {
+                    try
+                    {
+                        await pending.Message.ModifyAsync(m =>
+                        {
+                            m.Content = "This opportunity expired without a response.";
+                            m.Components = new ComponentBuilder().Build();
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to edit an expired Discord opportunity message");
+                    }
+
+                    await _activityLog.LogAsync(ActivityEventType.DiscordInteraction,
+                        $"Discord Buy Now opportunity for {pending.Listing.SkinName} expired without a response.", ct);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to process an expired Discord opportunity");
+                }
             }
         }
     }
@@ -419,4 +543,4 @@ public sealed class DiscordBotService : IAsyncDisposable
     }
 }
 
-public sealed record DiscordDmRequest(EmbedContent Embed, int? ApprovalPurchaseId);
+public sealed record DiscordDmRequest(EmbedContent Embed, int? ApprovalPurchaseId, Listing? BuyNowListing = null);

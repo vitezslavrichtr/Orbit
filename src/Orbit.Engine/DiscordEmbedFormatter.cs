@@ -7,10 +7,13 @@ namespace Orbit.Engine;
 public sealed record EmbedField(string Name, string Value, bool Inline);
 
 /// <summary>Everything needed to render one Discord embed, independent of whichever transport
-/// (webhook REST call or the bot's gateway-connected DM) ends up sending it.</summary>
+/// (webhook REST call or the bot's gateway-connected DM) ends up sending it. InspectUrl is kept
+/// out of Fields deliberately — both transports render it as an actual "Inspect" button (a Link
+/// button on the webhook, an interaction-free Link button on the bot too) rather than a plain
+/// markdown link buried in the field list.</summary>
 public sealed record EmbedContent(
     string Title, int Color, string? Description, IReadOnlyList<EmbedField> Fields,
-    string? ThumbnailUrl, string? Url, DateTimeOffset Timestamp);
+    string? ThumbnailUrl, string? Url, DateTimeOffset Timestamp, string? InspectUrl = null);
 
 /// <summary>
 /// Pure, side-effect-free builder for every Discord embed Orbit sends — opportunities, watchlist
@@ -28,47 +31,44 @@ public static class DiscordEmbedFormatter
     public const int ColorRed = 0xFF1A1A;
     public const int ColorBlue = 0x374CFF;
 
-    public static EmbedContent ForOpportunity(Listing listing, ProfitBreakdown profit, string currencySymbol)
+    public static EmbedContent ForOpportunity(Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
         var fields = new List<EmbedField> { new("Item", listing.SkinName, false) };
         AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
-        fields.Add(new EmbedField("Marketplace", listing.Marketplace.ToString(), true));
-        AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers, listing.InspectUrl);
+        AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers);
 
-        return new EmbedContent("Opportunity Found", ColorGreen, null, fields,
-            listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow);
+        return new EmbedContent(TitleWithEmoji("Opportunity Found", marketplaceEmojiTag), ColorGreen, null, fields,
+            listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow, listing.InspectUrl);
     }
 
-    public static EmbedContent ForWatchlist(string watchLabel, Listing listing, ProfitBreakdown profit, string currencySymbol)
+    public static EmbedContent ForWatchlist(string watchLabel, Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
         var fields = new List<EmbedField> { new("Watch", watchLabel, false), new("Item", listing.SkinName, false) };
         AppendPriceFields(fields, currencySymbol, listing.ListedPrice, profit.EstimatedSellPrice, profit.Profit, profit.ProfitPercent);
-        fields.Add(new EmbedField("Marketplace", listing.Marketplace.ToString(), true));
-        AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers, listing.InspectUrl);
+        AppendItemDetailFields(fields, listing.Float, listing.PaintSeed, listing.Stickers);
 
-        return new EmbedContent("Watchlist Hit", ColorBlue, null, fields,
-            listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow);
+        return new EmbedContent(TitleWithEmoji("Watchlist Hit", marketplaceEmojiTag), ColorBlue, null, fields,
+            listing.IconUrl, ListingUrl(listing.Marketplace, listing.Id), DateTimeOffset.UtcNow, listing.InspectUrl);
     }
 
     public static EmbedContent ForPurchase(string title, int color, PurchaseEntity purchase, string currencySymbol, string? reason = null)
     {
         var fields = new List<EmbedField> { new("Item", purchase.SkinName, false) };
         AppendPriceFields(fields, currencySymbol, purchase.PurchasePrice, purchase.EstimatedSellPrice, purchase.ExpectedProfit, purchase.ExpectedProfitPercent);
-        fields.Add(new EmbedField("Marketplace", purchase.Marketplace.ToString(), true));
 
         var stickers = string.IsNullOrWhiteSpace(purchase.StickersCsv)
             ? (IReadOnlyList<string>)[]
             : purchase.StickersCsv.Split(", ", StringSplitOptions.RemoveEmptyEntries);
-        AppendItemDetailFields(fields, purchase.Float, purchase.PaintSeed, stickers, purchase.InspectUrl);
+        AppendItemDetailFields(fields, purchase.Float, purchase.PaintSeed, stickers);
 
         if (reason is not null) fields.Add(new EmbedField("Reason", reason, false));
 
-        return new EmbedContent(title, color, null, fields,
-            purchase.IconUrl, ListingUrl(purchase.Marketplace, purchase.ListingId), DateTimeOffset.UtcNow);
+        return new EmbedContent(TitleWithEmoji(title, PurchaseTitleEmoji(color)), color, null, fields,
+            purchase.IconUrl, ListingUrl(purchase.Marketplace, purchase.ListingId), DateTimeOffset.UtcNow, purchase.InspectUrl);
     }
 
     public static EmbedContent ForApiError(string message) =>
-        new("API Error", ColorRed, null, [new EmbedField("Details", Truncate(message, 900), false)], null, null, DateTimeOffset.UtcNow);
+        new(TitleWithEmoji("API Error", "🚨"), ColorRed, null, [new EmbedField("Details", Truncate(message, 900), false)], null, null, DateTimeOffset.UtcNow);
 
     public static EmbedContent ForStatus(bool scanRunning, TradeMode tradeMode, PurchaseMode purchaseMode, bool emergencyStop,
         int scansToday, int matchesToday, int purchasesToday, decimal avgOpportunityProfitPercent)
@@ -83,7 +83,7 @@ public static class DiscordEmbedFormatter
             new("Purchases Today", purchasesToday.ToString(), true),
             new("Avg Opportunity Profit", FormatPercent(avgOpportunityProfitPercent), true),
         };
-        return new EmbedContent("Orbit Status", emergencyStop ? ColorRed : ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
+        return new EmbedContent(TitleWithEmoji("Orbit Status", "📡"), emergencyStop ? ColorRed : ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
     }
 
     public static EmbedContent ForDailySummary(StatisticsSummary today, string currencySymbol)
@@ -100,7 +100,7 @@ public static class DiscordEmbedFormatter
         if (today.BestTradeLabel is { } label)
             fields.Add(new EmbedField("Best Trade", string.Create(CultureInfo.InvariantCulture, $"{label} ({currencySymbol}{today.BestTradeProfit:0.00})"), false));
 
-        return new EmbedContent("Daily Summary", ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
+        return new EmbedContent(TitleWithEmoji("Daily Summary", "📊"), ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
     }
 
     public static EmbedContent ForHeartbeat(TimeSpan onlineFor, int scansSince, int matchesSince, int purchasesSince)
@@ -112,8 +112,18 @@ public static class DiscordEmbedFormatter
             new("Matches", matchesSince.ToString(), true),
             new("Purchases", purchasesSince.ToString(), true),
         };
-        return new EmbedContent("Orbit is online", ColorGreen, null, fields, null, null, DateTimeOffset.UtcNow);
+        return new EmbedContent(TitleWithEmoji("Orbit is online", "💓"), ColorGreen, null, fields, null, null, DateTimeOffset.UtcNow);
     }
+
+    private static string TitleWithEmoji(string title, string? emoji) => emoji is null ? title : $"{emoji} {title}";
+
+    private static string PurchaseTitleEmoji(int color) => color switch
+    {
+        ColorGreen => "✅",
+        ColorOrange => "⏳",
+        ColorRed => "❌",
+        _ => "🛒",
+    };
 
     // Every numeric interpolation below goes through CultureInfo.InvariantCulture explicitly —
     // this must format identically regardless of the machine's locale (comma- vs. dot-decimal),
@@ -129,12 +139,11 @@ public static class DiscordEmbedFormatter
     }
 
     private static void AppendItemDetailFields(
-        List<EmbedField> fields, double? floatValue, int? paintSeed, IReadOnlyList<string> stickers, string? inspectUrl)
+        List<EmbedField> fields, double? floatValue, int? paintSeed, IReadOnlyList<string> stickers)
     {
         if (floatValue is { } f) fields.Add(new EmbedField("Float", f.ToString("0.####", CultureInfo.InvariantCulture), true));
         if (paintSeed is { } seed) fields.Add(new EmbedField("Pattern", seed.ToString(CultureInfo.InvariantCulture), true));
         if (stickers.Count > 0) fields.Add(new EmbedField("Stickers", string.Join(", ", stickers), false));
-        if (!string.IsNullOrWhiteSpace(inspectUrl)) fields.Add(new EmbedField("Inspect", $"[Open in-game]({inspectUrl})", false));
     }
 
     private static string? ListingUrl(Marketplace marketplace, string listingId) => marketplace switch

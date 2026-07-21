@@ -20,7 +20,8 @@ namespace Orbit.App.Services.Discord;
 /// </summary>
 public sealed class DiscordCommandModule(
     AppSettingsService settings, ScanEngine scanEngine, StatisticsService statisticsService,
-    ActivityLogRepository activityLog, PurchaseExecutor purchaseExecutor, PurchaseRepository purchaseRepository)
+    ActivityLogRepository activityLog, PurchaseExecutor purchaseExecutor, PurchaseRepository purchaseRepository,
+    DiscordBotService bot)
     : InteractionModuleBase<SocketInteractionContext>
 {
     private bool IsAuthorized => Context.User.Id.ToString() == settings.ScanSettings.DiscordUserId;
@@ -147,4 +148,71 @@ public sealed class DiscordCommandModule(
             m.Components = new ComponentBuilder().Build();
         });
     }
+
+    [ComponentInteraction("orbit_buynow:*")]
+    public async Task BuyNowButtonAsync(string token)
+    {
+        // Deferred immediately: TryPurchaseCandidateAsync can make a real HTTP purchase call,
+        // which can easily exceed Discord's 3-second initial-response window.
+        await Context.Interaction.DeferAsync();
+
+        if (!bot.TryTakePendingOpportunity(token, out var opportunity) || !MessageMatches(opportunity))
+        {
+            await Context.Interaction.ModifyOriginalResponseAsync(m =>
+            {
+                m.Content = "This opportunity has expired (or Orbit restarted since the alert was sent) — wait for a fresh one.";
+                m.Components = new ComponentBuilder().Build();
+            });
+            return;
+        }
+
+        await activityLog.LogAsync(ActivityEventType.DiscordInteraction,
+            $"Discord Buy Now clicked for {opportunity!.Listing.SkinName} at {opportunity.Listing.ListedPrice:0.00}.");
+
+        var result = await scanEngine.TryPurchaseCandidateAsync(opportunity.Listing);
+
+        var outcome = result.Entity?.Status switch
+        {
+            PurchaseStatus.Filled => "Purchase executed.",
+            PurchaseStatus.SimulatedFilled => "Recorded as a simulated purchase.",
+            PurchaseStatus.PendingConfirmation => "Sent for confirmation — check your DMs.",
+            PurchaseStatus.Failed => "Purchase failed — check the Activity Log.",
+            null => $"Not purchased: {result.BlockedReason}",
+            _ => "Done.",
+        };
+
+        await Context.Interaction.ModifyOriginalResponseAsync(m =>
+        {
+            m.Content = outcome;
+            m.Components = new ComponentBuilder().Build();
+        });
+    }
+
+    [ComponentInteraction("orbit_dismiss:*")]
+    public async Task DismissButtonAsync(string token)
+    {
+        await Context.Interaction.DeferAsync();
+
+        if (bot.TryTakePendingOpportunity(token, out var opportunity) && MessageMatches(opportunity))
+        {
+            await activityLog.LogAsync(ActivityEventType.DiscordInteraction,
+                $"Discord opportunity for {opportunity!.Listing.SkinName} dismissed.");
+        }
+
+        await Context.Interaction.ModifyOriginalResponseAsync(m =>
+        {
+            m.Content = "Dismissed.";
+            m.Components = new ComponentBuilder().Build();
+        });
+    }
+
+    /// <summary>Belt-and-suspenders check alongside the GUID token itself: confirms the click
+    /// actually came from the same Discord message the pending opportunity was sent on, before
+    /// acting on it. With a GUID-keyed cache this should never actually mismatch — it exists
+    /// purely so a real-money purchase path fails loudly on an inconsistency instead of silently
+    /// trusting it.</summary>
+    private bool MessageMatches(DiscordBotService.PendingOpportunity? opportunity) =>
+        opportunity is not null
+        && Context.Interaction is SocketMessageComponent component
+        && component.Message.Id == opportunity.Message.Id;
 }

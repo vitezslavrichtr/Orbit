@@ -99,13 +99,17 @@ public sealed class NotificationCoordinator : IDisposable
 
     private void OnWatchlistAlert(object? sender, WatchlistAlertEventArgs e)
     {
+        var emojiTag = _bot.ResolveMarketplaceEmojiTag(e.Listing.Marketplace);
+
         ShowToast("Watchlist hit",
             $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})", playSound: true);
-        _ = _discord.NotifyWatchlistAsync(e.WatchLabel, e.Listing, e.Profit);
+        _ = _discord.NotifyWatchlistAsync(e.WatchLabel, e.Listing, e.Profit, emojiTag);
 
         if (_settings.ScanSettings.DiscordDmEnabled && _settings.ScanSettings.DiscordNotifyWatchlist)
         {
-            _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForWatchlist(e.WatchLabel, e.Listing, e.Profit, CurrencySymbol()));
+            _ = _bot.EnqueueOpportunityDmAsync(
+                DiscordEmbedFormatter.ForWatchlist(e.WatchLabel, e.Listing, e.Profit, CurrencySymbol(), emojiTag),
+                e.Listing);
         }
     }
 
@@ -137,14 +141,18 @@ public sealed class NotificationCoordinator : IDisposable
 
         if (_notifiedListingKeys.Count > MaxTrackedListingKeys) _notifiedListingKeys.Clear();
 
+        var emojiTag = _bot.ResolveMarketplaceEmojiTag(e.Listing.Marketplace);
+
         ShowToast("Opportunity found",
             $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
             playSound: false);
-        _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit);
+        _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit, emojiTag);
 
         if (_settings.ScanSettings.DiscordDmEnabled)
         {
-            _ = _bot.EnqueueDmAsync(DiscordEmbedFormatter.ForOpportunity(e.Listing, e.Profit, CurrencySymbol()));
+            _ = _bot.EnqueueOpportunityDmAsync(
+                DiscordEmbedFormatter.ForOpportunity(e.Listing, e.Profit, CurrencySymbol(), emojiTag),
+                e.Listing);
         }
     }
 

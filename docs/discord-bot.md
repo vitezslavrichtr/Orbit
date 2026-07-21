@@ -8,8 +8,8 @@ delivery channels are available — use either one, or both:
 - **Webhook to a channel** — outgoing messages posted to a channel via a webhook URL. Simple,
   one-way, no bot required.
 - **Bot direct messages** — a persistent Discord bot that runs for as long as Orbit is running.
-  It DMs you directly, lets you approve or reject pending purchases with a button tap, and
-  answers slash commands (`/status`, `/pause`, `/resume`, `/emergencystop`).
+  It DMs you directly, lets you buy an opportunity or approve/reject a pending purchase with a
+  button tap, and answers slash commands (`/status`, `/pause`, `/resume`, `/emergencystop`).
 
 The bot maintains a live gateway connection while Orbit is open — it reconnects automatically if
 Discord drops the connection, and any DM enqueued while briefly disconnected is delivered once the
@@ -73,10 +73,30 @@ this is a personal trading bot, not a public one.
 | `/resume` | Starts the scan loop |
 | `/emergencystop` | Immediately halts scanning and purchasing — same effect as the in-app kill switch |
 
+## Buy Now / Dismiss buttons
+
+Every **Opportunity Found** and **Watchlist Hit** DM includes **🛒 Buy Now** and **❌ Dismiss**
+buttons (plus **🔍 Inspect**, below) — useful when the automatic pipeline skipped a listing (a
+daily cap already hit, a conservative safety margin, etc.) but you still want it:
+
+- **Buy Now** runs the listing through the exact same safety pipeline the automatic scanner uses
+  — blacklist, the daily purchase cap, a fresh duplicate-asset check, and every
+  `SafetyGuard` rule (emergency stop, minimum profit, max price, max daily spend, liquidity) —
+  re-checked fresh at click time, not trusted from when the alert was first sent. It is **not**
+  headless buying: in Confirmation mode it still queues a normal Approve/Reject request; in
+  Simulation it records a paper trade; only Live + AutoBuy buys immediately.
+- **Dismiss** just closes out the alert with no purchase attempt.
+- Each opportunity can only be actioned once — the button click atomically claims it, so a
+  double-click (or a click after it already expired) never buys the same listing twice.
+- If nothing is clicked within the configurable timeout (**Approval requests expire after N
+  minutes**, default 15, set on the Profile page), the buttons deactivate on their own. Restarting
+  Orbit also invalidates any not-yet-clicked Buy Now button from before the restart — clicking it
+  reports the alert as expired rather than doing nothing silently.
+
 ## Approve/Reject buttons
 
-When a purchase needs your confirmation (Live + Confirmation mode), the DM includes **Approve**
-and **Reject** buttons directly on the message:
+When a purchase needs your confirmation (Live + Confirmation mode), the DM includes **✅ Approve**
+and **❌ Reject** buttons directly on the message:
 
 - Clicking either re-validates every safety rule at that moment — not just at the time the
   opportunity was found — so a purchase can still be blocked (emergency stop, price cap, daily
@@ -111,13 +131,17 @@ single **Enable Discord Notifications** switch.
 Every notification — on both channels — is a Discord embed branded as **Orbit**, including
 whichever of the following fields apply to the event:
 
+- A title prefixed with a small emoji — the marketplace's own custom server emoji on Opportunity
+  Found/Watchlist Hit (upload one named after the marketplace, e.g. `CSFloat`, to your server and
+  it's picked up automatically — no restart needed; falls back to a generic emoji until you do),
+  or a contextual one elsewhere (✅ completed, ⏳ pending, ❌ failed, 🚨 API error, and so on)
 - Item name
 - Listed price, estimated value, expected profit, profit percentage
-- Float, pattern (paint seed), and sticker names — whenever the marketplace provides them
-- Marketplace
+- Float and pattern (paint seed) in place of a plain marketplace label, and sticker names —
+  whenever the marketplace provides them
 - A thumbnail image and a direct link to the listing, when available
-- An in-game inspect link, when available
-- Timestamp
+- An in-game **Inspect** button, when available, instead of a plain text link
+- A footer showing Orbit's current version, and a timestamp
 
 Embeds are color-coded: green for opportunities and completed purchases, blue for watchlist hits
 and status, orange for pending approvals, red for failures and errors.
@@ -138,10 +162,13 @@ The following can be used to fill out your Discord Application's listing in the 
 **Long Description**
 > Orbit Notifications delivers real-time trading alerts from the Orbit desktop application to
 > Discord — as a channel webhook, a direct message, or both. Get notified the moment a profitable
-> CS2 marketplace opportunity is found, approve or reject a pending purchase with a button tap
-> right from Discord, check scanner status and pause/resume/emergency-stop it with slash commands,
-> and get daily summaries and heartbeat check-ins. This bot only ever messages the single Discord
-> user configured in Orbit — it does not read server messages or access other members' data.
+> CS2 marketplace opportunity is found and buy it on the spot with a button tap, approve or reject
+> a pending purchase right from Discord, check scanner status and pause/resume/emergency-stop it
+> with slash commands, and get daily summaries and heartbeat check-ins. Every purchase — whether
+> triggered automatically or from a Discord button — passes through the exact same safety checks
+> configured in Orbit (spend caps, profit thresholds, emergency stop). This bot only ever messages
+> the single Discord user configured in Orbit — it does not read server messages or access other
+> members' data.
 
 **About Me**
 > Orbit is a desktop application for monitoring CS2 item marketplaces and surfacing trading

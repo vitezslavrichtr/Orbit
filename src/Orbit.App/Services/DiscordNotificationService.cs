@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Orbit.App.Services.Discord;
 using Orbit.Core;
 using Orbit.Data;
 using Orbit.Engine;
@@ -59,11 +60,11 @@ public sealed class DiscordNotificationService(
     private string? _cachedDmUserId;
     private string? _cachedDmToken;
 
-    public Task NotifyOpportunityAsync(Listing listing, ProfitBreakdown profit) =>
-        DispatchWebhookAsync(DiscordEmbedFormatter.ForOpportunity(listing, profit, CurrentCurrencySymbol()));
+    public Task NotifyOpportunityAsync(Listing listing, ProfitBreakdown profit, string? marketplaceEmojiTag = null) =>
+        DispatchWebhookAsync(DiscordEmbedFormatter.ForOpportunity(listing, profit, CurrentCurrencySymbol(), marketplaceEmojiTag));
 
-    public Task NotifyWatchlistAsync(string watchLabel, Listing listing, ProfitBreakdown profit) =>
-        DispatchWebhookAsync(DiscordEmbedFormatter.ForWatchlist(watchLabel, listing, profit, CurrentCurrencySymbol()));
+    public Task NotifyWatchlistAsync(string watchLabel, Listing listing, ProfitBreakdown profit, string? marketplaceEmojiTag = null) =>
+        DispatchWebhookAsync(DiscordEmbedFormatter.ForWatchlist(watchLabel, listing, profit, CurrentCurrencySymbol(), marketplaceEmojiTag));
 
     public Task NotifyPendingApprovalAsync(PurchaseEntity purchase) =>
         DispatchWebhookAsync(DiscordEmbedFormatter.ForPurchase(
@@ -251,24 +252,47 @@ public sealed class DiscordNotificationService(
         }
     }
 
-    private static object BuildWebhookPayload(EmbedContent content) => new
+    private static object BuildWebhookPayload(EmbedContent content)
     {
-        embeds = new[]
+        var payload = new Dictionary<string, object?>
         {
-            new
+            ["embeds"] = new[]
             {
-                author = new { name = "Orbit" },
-                title = content.Title,
-                description = content.Description,
-                url = content.Url,
-                thumbnail = content.ThumbnailUrl is null ? null : new { url = content.ThumbnailUrl },
-                color = content.Color,
-                fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToArray(),
-                footer = new { text = "Orbit — CS2 Arbitrage Scanner" },
-                timestamp = content.Timestamp.ToString("o"),
+                new
+                {
+                    author = new { name = "Orbit" },
+                    title = content.Title,
+                    description = content.Description,
+                    url = content.Url,
+                    thumbnail = content.ThumbnailUrl is null ? null : new { url = content.ThumbnailUrl },
+                    color = content.Color,
+                    fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToArray(),
+                    footer = new { text = DiscordFooter.Text },
+                    timestamp = content.Timestamp.ToString("o"),
+                },
             },
-        },
-    };
+        };
+
+        // A Link-style button needs no interactions endpoint at all — Discord opens the URL
+        // client-side, so a bare webhook (which can't receive interactions) can still safely
+        // carry one, unlike Approve/Reject which only the gateway-connected bot can handle.
+        if (!string.IsNullOrWhiteSpace(content.InspectUrl))
+        {
+            payload["components"] = new object[]
+            {
+                new
+                {
+                    type = 1,
+                    components = new object[]
+                    {
+                        new { type = 2, style = 5, label = "Inspect", url = content.InspectUrl, emoji = new { name = "🔍" } },
+                    },
+                },
+            };
+        }
+
+        return payload;
+    }
 
     private static bool IsValidWebhookUrl(string url) =>
         // Must be an actual Discord webhook, not just any https URL — otherwise a mistyped or

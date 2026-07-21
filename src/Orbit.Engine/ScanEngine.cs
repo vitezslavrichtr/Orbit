@@ -42,6 +42,12 @@ public sealed class ScanEngine(
     // when its price changes. Cleared on Stop.
     private readonly ConcurrentDictionary<string, byte> _snapshottedListings = new();
 
+    // Serializes TryPurchaseCandidateAsync's check-then-act sequence (dedup check through the
+    // PurchaseEntity insert) so a Discord "Buy Now" click can never interleave with the scan
+    // loop's own purchase attempt — or with another concurrent click — for the same asset.
+    // Purchases are rare and already I/O-bound, so serializing them costs nothing measurable.
+    private readonly SemaphoreSlim _purchaseLock = new(1, 1);
+
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
 
@@ -158,9 +164,6 @@ public sealed class ScanEngine(
 
         var listings = ((MarketplaceResult<IReadOnlyList<Listing>>.Success)listingsResult).Value;
 
-        var purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
-        var spentToday = await purchaseRepository.GetSpentTodayAsync(settingsService.SafetySettings.TradeMode, ct);
-        var purchasesToday = await purchaseRepository.GetPurchaseCountTodayAsync(settingsService.SafetySettings.TradeMode, ct);
         var watchEntries = await watchlistRepository.GetEnabledAsync(ct);
 
         int matched = 0, purchased = 0;
@@ -211,21 +214,12 @@ public sealed class ScanEngine(
             }
 
             if (purchasesThisScan >= settingsService.ScanSettings.MaxPurchasesPerScan) continue;
-            if (purchasesToday + purchasesThisScan >= settingsService.ScanSettings.MaxPurchasesPerDay) continue;
 
-            var safetyResult = SafetyGuard.Evaluate(
-                settingsService.SafetySettings, listing, profit, reference, purchasedOrPending, spentToday);
+            var candidateResult = await TryPurchaseCandidateAsync(listing, ct);
+            if (candidateResult.Entity is null) continue;
 
-            if (!safetyResult.Passed) continue;
-
-            if (await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct) is var refreshedIds
-                && refreshedIds.Contains(listing.AssetId)) continue;
-
-            await purchaseExecutor.HandleApprovedCandidateAsync(listing, profit, settingsService.SafetySettings, ct);
             purchasesThisScan++;
             purchased++;
-            spentToday += listing.ListedPrice;
-            purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
         }
 
         if (snapshots.Count > 0)
@@ -246,6 +240,62 @@ public sealed class ScanEngine(
         await activityLog.LogAsync(ActivityEventType.ScanCompleted,
             $"Scan completed: {listings.Count} listings, {matched} matched filters, {purchased} purchases.", ct);
         ScanCompleted?.Invoke(this, new ScanCompletedEventArgs(listings.Count, matched, purchased, scanTime));
+    }
+
+    /// <summary>
+    /// Runs a single candidate through every safety guardrail the scan loop itself applies —
+    /// blacklist, the daily purchase cap, dedup against already-purchased/pending assets, and
+    /// every check in <see cref="SafetyGuard"/> — then hands it to PurchaseExecutor if it passes.
+    /// This is the exact same pipeline RunSingleScanAsync uses for a freshly matched listing,
+    /// exposed publicly so a manual trigger (the Discord "Buy Now" button) can request a purchase
+    /// without re-implementing, and therefore risking drifting from, any of those checks.
+    ///
+    /// Takes only the Listing — never a caller-supplied profit/reference — and always recomputes
+    /// pricing fresh right here. A Discord "Buy Now" click can arrive minutes after the alert was
+    /// sent; trusting the profit/liquidity numbers from when the alert was built would let
+    /// SafetyGuard pass a candidate that no longer clears the user's own thresholds. Every other
+    /// piece of safety state (spend, purchase count, already-purchased assets) is likewise re-read
+    /// fresh on every call.
+    ///
+    /// The whole check-then-act sequence is serialized by <see cref="_purchaseLock"/>: before this
+    /// method existed, HandleApprovedCandidateAsync was only ever reached from the scan loop's own
+    /// single sequential task, so two purchase attempts for the same asset interleaving before
+    /// either committed was structurally impossible. Exposing this method to a second, independent
+    /// caller (a Discord button click) reintroduces that race unless calls are serialized here.
+    /// </summary>
+    public async Task<CandidatePurchaseResult> TryPurchaseCandidateAsync(Listing listing, CancellationToken ct = default)
+    {
+        await _purchaseLock.WaitAsync(ct);
+        try
+        {
+            if (await blacklistRepository.IsBlacklistedAsync(listing.SkinName, listing.AssetId, ct))
+                return CandidatePurchaseResult.Blocked("This item is blacklisted.");
+
+            var reference = await GetReferencePriceAsync(listing, ct);
+            if (reference is null)
+                return CandidatePurchaseResult.Blocked("Could not refresh pricing for this listing — try again shortly.");
+
+            var profit = ProfitCalculator.Calculate(listing, reference, settingsService.FeeSchedule);
+            var safety = settingsService.SafetySettings;
+
+            var purchasesToday = await purchaseRepository.GetPurchaseCountTodayAsync(safety.TradeMode, ct);
+            if (purchasesToday >= settingsService.ScanSettings.MaxPurchasesPerDay)
+                return CandidatePurchaseResult.Blocked("The daily purchase limit has already been reached.");
+
+            var purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
+            var spentToday = await purchaseRepository.GetSpentTodayAsync(safety.TradeMode, ct);
+
+            var safetyResult = SafetyGuard.Evaluate(safety, listing, profit, reference, purchasedOrPending, spentToday);
+            if (!safetyResult.Passed)
+                return CandidatePurchaseResult.Blocked(string.Join("; ", safetyResult.FailureReasons));
+
+            var entity = await purchaseExecutor.HandleApprovedCandidateAsync(listing, profit, safety, ct);
+            return CandidatePurchaseResult.Ok(entity);
+        }
+        finally
+        {
+            _purchaseLock.Release();
+        }
     }
 
     /// <summary>
@@ -402,5 +452,6 @@ public sealed class ScanEngine(
     {
         await StopAsync();
         _loopCts?.Dispose();
+        _purchaseLock.Dispose();
     }
 }

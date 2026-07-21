@@ -14,7 +14,7 @@ internal static class DiscordEmbedConverter
             .WithTitle(content.Title)
             .WithColor(new Color((uint)content.Color))
             .WithAuthor("Orbit")
-            .WithFooter("Orbit — CS2 Arbitrage Scanner")
+            .WithFooter(DiscordFooter.Text)
             .WithTimestamp(content.Timestamp);
 
         if (content.Description is not null) builder.WithDescription(content.Description);
