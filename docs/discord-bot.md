@@ -150,7 +150,9 @@ event:
   ❌ failed, 🚨 API error, and so on)
 - Price/profit fields, float/pattern/stickers — each with a small leading emoji for quick scanning
 - A thumbnail image and a direct link to the listing, when available
-- An in-game **Inspect** button, when available, instead of a plain text link
+- An **Inspect** button, when available — links to the marketplace's own item page rather than
+  the raw in-game link directly, since Discord won't render a `steam://` URL as clickable in any
+  form; the marketplace's page can hand off to the game from your browser
 - A footer showing Orbit's current version, and a timestamp
 
 Embeds are color-coded: **Orbit blue** for a fresh opportunity or watchlist hit, **green** for a
