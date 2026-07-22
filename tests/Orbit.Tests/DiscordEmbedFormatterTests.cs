@@ -291,6 +291,16 @@ public class DiscordEmbedFormatterTests
     }
 
     [Fact]
+    public void BuildInspectRedirectUrl_WrapsAndEncodesTheSteamLink()
+    {
+        var url = DiscordEmbedFormatter.BuildInspectRedirectUrl("steam://rungame/730/76561202255233023/+csgo_econ_action_preview%20DEADBEEF");
+
+        Assert.StartsWith("https://inspect-redirect.vercel.app/?u=", url);
+        var encoded = url["https://inspect-redirect.vercel.app/?u=".Length..];
+        Assert.Equal("steam://rungame/730/76561202255233023/+csgo_econ_action_preview%20DEADBEEF", Uri.UnescapeDataString(encoded));
+    }
+
+    [Fact]
     public void ForHelp_ListsCommandsAndButtonsAcrossFields()
     {
         var content = DiscordEmbedFormatter.ForHelp();

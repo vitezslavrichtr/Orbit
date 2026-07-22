@@ -242,11 +242,10 @@ public sealed class DiscordCommandModule(
                 m.Embed = RebuildEmbed(Context.Interaction, "✅ Purchased", DiscordEmbedFormatter.ColorGreen);
                 var builder = new ComponentBuilder();
                 // Never the raw steam:// inspect link itself — Discord's Components API rejects
-                // it outright. The marketplace's own https page is the actual clickable target.
-                if (opportunity.Listing.InspectUrl is not null
-                    && DiscordEmbedFormatter.ListingUrl(opportunity.Listing.Marketplace, opportunity.Listing.Id) is { } listingUrl)
+                // it outright. The redirect page hands off to it from the browser instead.
+                if (opportunity.Listing.InspectUrl is { } inspectUrl)
                 {
-                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: listingUrl, emote: new Emoji("🔍"));
+                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: DiscordEmbedFormatter.BuildInspectRedirectUrl(inspectUrl), emote: new Emoji("🔍"));
                 }
                 m.Components = builder.Build();
             });

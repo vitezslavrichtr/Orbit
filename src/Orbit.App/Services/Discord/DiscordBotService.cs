@@ -309,15 +309,14 @@ public sealed class DiscordBotService : IAsyncDisposable
         }
     }
 
-    /// <summary>Adds an Inspect button pointing at the marketplace's own https page — never the
-    /// raw steam:// inspect link itself, which Discord's Components API rejects outright (see
-    /// DiscordEmbedConverter). Only added when the listing actually has an inspect link AND a
-    /// marketplace page to send them to; a listing scanned from somewhere without a page (or
-    /// missing an inspect link entirely) just gets no button, same as before.</summary>
+    /// <summary>Adds an Inspect button pointing at the redirect page (never the raw steam://
+    /// inspect link itself, which Discord's Components API rejects outright — see
+    /// DiscordEmbedFormatter.BuildInspectRedirectUrl). Only added when the listing actually has
+    /// an inspect link; a listing without one just gets no button, same as before.</summary>
     private static void AddInspectButton(ComponentBuilder builder, EmbedContent embed)
     {
-        if (embed.InspectUrl is null || embed.Url is null) return;
-        builder.WithButton("Inspect", style: ButtonStyle.Link, url: embed.Url, emote: new Emoji("🔍"));
+        if (embed.InspectUrl is null) return;
+        builder.WithButton("Inspect", style: ButtonStyle.Link, url: DiscordEmbedFormatter.BuildInspectRedirectUrl(embed.InspectUrl), emote: new Emoji("🔍"));
     }
 
     /// <summary>Registers a fresh pending opportunity for an already-sent message — used when a

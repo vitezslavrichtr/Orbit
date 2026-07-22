@@ -31,6 +31,19 @@ public static class DiscordEmbedFormatter
     public const int ColorRed = 0xFF1A1A;
     public const int ColorBlue = 0x374CFF;
 
+    // Discord won't render a steam:// URL as clickable in any form — not a Components Link
+    // button (rejects the send outright), not a masked markdown link, not even bare unmasked
+    // text (all three tried and confirmed). This tiny static page (source: inspect-redirect/ at
+    // the repo root) takes the real inspect link in a query param, validates it's genuinely a
+    // steam://rungame/730/... CS2 link (never an open redirector for anything else), and hands
+    // off to it client-side — something only a browser, not Discord itself, is allowed to do.
+    private const string InspectRedirectBaseUrl = "https://inspect-redirect.vercel.app";
+
+    /// <summary>Wraps a raw steam:// inspect link in the redirect page's URL so Discord will
+    /// actually render it as a clickable Inspect button/link.</summary>
+    public static string BuildInspectRedirectUrl(string steamInspectUrl) =>
+        $"{InspectRedirectBaseUrl}/?u={Uri.EscapeDataString(steamInspectUrl)}";
+
     public static EmbedContent ForOpportunity(Listing listing, ProfitBreakdown profit, string currencySymbol, string? marketplaceEmojiTag = null)
     {
         var fields = new List<EmbedField>();

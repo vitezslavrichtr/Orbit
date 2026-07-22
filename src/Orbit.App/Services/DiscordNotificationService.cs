@@ -282,10 +282,10 @@ public sealed class DiscordNotificationService(
         };
 
         // Never the raw steam:// inspect link itself — Discord's Components API rejects
-        // non-http(s)/discord URLs on a Link button outright. The marketplace's own https page
-        // is the actual clickable target; a Link button needs no interactions endpoint at all,
-        // so a bare webhook (which can't receive interactions) can still safely carry one.
-        if (content.InspectUrl is not null && content.Url is not null)
+        // non-http(s)/discord URLs on a Link button outright. The redirect page hands off to it
+        // from the browser instead; a Link button needs no interactions endpoint at all, so a
+        // bare webhook (which can't receive interactions) can still safely carry one.
+        if (content.InspectUrl is not null)
         {
             payload["components"] = new object[]
             {
@@ -294,7 +294,7 @@ public sealed class DiscordNotificationService(
                     type = 1,
                     components = new object[]
                     {
-                        new { type = 2, style = 5, label = "Inspect", url = content.Url, emoji = new { name = "🔍" } },
+                        new { type = 2, style = 5, label = "Inspect", url = DiscordEmbedFormatter.BuildInspectRedirectUrl(content.InspectUrl), emoji = new { name = "🔍" } },
                     },
                 },
             };

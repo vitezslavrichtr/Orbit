@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opening in Steam…</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #0d0d0f; color: #f2f2f3; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    text-align: center; padding: 24px; box-sizing: border-box;
+  }
+  .card { max-width: 420px; }
+  h1 { font-size: 1.25rem; margin: 0 0 8px; }
+  p { color: #9a9aa2; font-size: 0.95rem; line-height: 1.5; margin: 0 0 20px; }
+  a.button {
+    display: inline-block; padding: 12px 24px; border-radius: 10px;
+    background: #374CFF; color: white; text-decoration: none; font-weight: 600;
+  }
+  a.button:hover { background: #2c3ddb; }
+  .error { color: #ff4d4d; }
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <h1>Opening in Steam…</h1>
+    <p>Your browser may ask you to confirm opening Steam. If nothing happens, click below.</p>
+    <a class="button" id="fallback" href="#">Open in Steam</a>
+  </div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var target = params.get('u');
+      var card = document.getElementById('card');
+      var fallback = document.getElementById('fallback');
+
+      // Only ever hand off to a genuine CS2 inspect link (app id 730) — never an arbitrary
+      // URL — so this page can't be abused as an open redirector for phishing.
+      function extractValidSteamUrl(raw) {
+        var decoded;
+        try { decoded = decodeURIComponent(raw); } catch (e) { return null; }
+        return /^steam:\/\/rungame\/730\//i.test(decoded) ? decoded : null;
+      }
+
+      var decoded = target ? extractValidSteamUrl(target) : null;
+
+      if (!decoded) {
+        card.innerHTML = '<h1 class="error">Invalid link</h1><p>This link is missing or isn\'t a valid CS2 inspect link.</p>';
+        return;
+      }
+
+      fallback.href = decoded;
+      window.location.href = decoded;
+    })();
+  </script>
+</body>
+</html>
