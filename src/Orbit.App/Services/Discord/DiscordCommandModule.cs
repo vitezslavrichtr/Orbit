@@ -237,13 +237,18 @@ public sealed class DiscordCommandModule(
 
         if (result.Entity?.Status is PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled)
         {
-            // No buttons needed: the rebuilt embed already carries the "🔍 Inspect" field forward
-            // (a plain markdown link survives steam:// fine — only Link BUTTONS reject it) from
-            // the original message's fields.
             await Context.Interaction.ModifyOriginalResponseAsync(m =>
             {
                 m.Embed = RebuildEmbed(Context.Interaction, "✅ Purchased", DiscordEmbedFormatter.ColorGreen);
-                m.Components = new ComponentBuilder().Build();
+                var builder = new ComponentBuilder();
+                // Never the raw steam:// inspect link itself — Discord's Components API rejects
+                // it outright. The marketplace's own https page is the actual clickable target.
+                if (opportunity.Listing.InspectUrl is not null
+                    && DiscordEmbedFormatter.ListingUrl(opportunity.Listing.Marketplace, opportunity.Listing.Id) is { } listingUrl)
+                {
+                    builder.WithButton("Inspect", style: ButtonStyle.Link, url: listingUrl, emote: new Emoji("🔍"));
+                }
+                m.Components = builder.Build();
             });
             return;
         }

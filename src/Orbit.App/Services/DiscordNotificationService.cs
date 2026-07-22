@@ -260,17 +260,9 @@ public sealed class DiscordNotificationService(
 
     private static object BuildWebhookPayload(EmbedContent content)
     {
-        // Deliberately a text field, not a Link button: Discord's Components API only allows
-        // http/https/discord URLs on a Link button and rejects (failing the whole send) anything
-        // else — and a CS2 inspect link is always steam://. And deliberately the BARE url, not a
-        // masked "[Open in-game](url)" markdown link: Discord's masked-link renderer apparently
-        // doesn't linkify non-http(s) schemes either (shows the literal brackets/url as plain
-        // text instead) — but a bare, unmasked steam:// URL still gets auto-linkified.
-        var fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToList();
-        if (content.InspectUrl is not null)
-            fields.Add(new { name = "🔍 Inspect", value = content.InspectUrl, inline = false });
+        var fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToArray();
 
-        return new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["embeds"] = new[]
             {
@@ -282,12 +274,33 @@ public sealed class DiscordNotificationService(
                     url = content.Url,
                     thumbnail = content.ThumbnailUrl is null ? null : new { url = content.ThumbnailUrl },
                     color = content.Color,
-                    fields = fields.ToArray(),
+                    fields,
                     footer = new { text = DiscordFooter.Text },
                     timestamp = content.Timestamp.ToString("o"),
                 },
             },
         };
+
+        // Never the raw steam:// inspect link itself — Discord's Components API rejects
+        // non-http(s)/discord URLs on a Link button outright. The marketplace's own https page
+        // is the actual clickable target; a Link button needs no interactions endpoint at all,
+        // so a bare webhook (which can't receive interactions) can still safely carry one.
+        if (content.InspectUrl is not null && content.Url is not null)
+        {
+            payload["components"] = new object[]
+            {
+                new
+                {
+                    type = 1,
+                    components = new object[]
+                    {
+                        new { type = 2, style = 5, label = "Inspect", url = content.Url, emoji = new { name = "🔍" } },
+                    },
+                },
+            };
+        }
+
+        return payload;
     }
 
     private static bool IsValidWebhookUrl(string url) =>

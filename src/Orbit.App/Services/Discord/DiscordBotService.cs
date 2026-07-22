@@ -273,10 +273,11 @@ public sealed class DiscordBotService : IAsyncDisposable
 
         if (request.ApprovalPurchaseId is { } purchaseId)
         {
-            components = new ComponentBuilder()
+            var builder = new ComponentBuilder()
                 .WithButton("Approve", $"orbit_approve:{purchaseId}", ButtonStyle.Success, emote: new Emoji("✅"))
-                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger, emote: new Emoji("❌"))
-                .Build();
+                .WithButton("Reject", $"orbit_reject:{purchaseId}", ButtonStyle.Danger, emote: new Emoji("❌"));
+            AddInspectButton(builder, request.Embed);
+            components = builder.Build();
         }
         else if (request.BuyNowListing is not null)
         {
@@ -286,10 +287,11 @@ public sealed class DiscordBotService : IAsyncDisposable
             // buying the wrong item. A process-scoped GUID makes that collision practically
             // impossible regardless of restarts.
             opportunityToken = Guid.NewGuid().ToString("N");
-            components = new ComponentBuilder()
+            var builder = new ComponentBuilder()
                 .WithButton("Buy Now", $"orbit_buynow:{opportunityToken}", ButtonStyle.Success, emote: new Emoji("🛒"))
-                .WithButton("Dismiss", $"orbit_dismiss:{opportunityToken}", ButtonStyle.Danger, emote: new Emoji("❌"))
-                .Build();
+                .WithButton("Dismiss", $"orbit_dismiss:{opportunityToken}", ButtonStyle.Danger, emote: new Emoji("❌"));
+            AddInspectButton(builder, request.Embed);
+            components = builder.Build();
         }
 
         var message = await dm.SendMessageAsync(embed: embed, components: components, options: options);
@@ -305,6 +307,17 @@ public sealed class DiscordBotService : IAsyncDisposable
             _pendingOpportunities[token] = new PendingOpportunity(
                 opportunityListing, message, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(timeoutMinutes));
         }
+    }
+
+    /// <summary>Adds an Inspect button pointing at the marketplace's own https page — never the
+    /// raw steam:// inspect link itself, which Discord's Components API rejects outright (see
+    /// DiscordEmbedConverter). Only added when the listing actually has an inspect link AND a
+    /// marketplace page to send them to; a listing scanned from somewhere without a page (or
+    /// missing an inspect link entirely) just gets no button, same as before.</summary>
+    private static void AddInspectButton(ComponentBuilder builder, EmbedContent embed)
+    {
+        if (embed.InspectUrl is null || embed.Url is null) return;
+        builder.WithButton("Inspect", style: ButtonStyle.Link, url: embed.Url, emote: new Emoji("🔍"));
     }
 
     /// <summary>Registers a fresh pending opportunity for an already-sent message — used when a

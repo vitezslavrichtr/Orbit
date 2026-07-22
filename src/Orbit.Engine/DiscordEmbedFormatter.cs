@@ -173,7 +173,14 @@ public static class DiscordEmbedFormatter
         if (stickers.Count > 0) fields.Add(new EmbedField("🏷️ Stickers", string.Join(", ", stickers), false));
     }
 
-    private static string? ListingUrl(Marketplace marketplace, string listingId) => marketplace switch
+    /// <summary>The marketplace's own https page for a listing — public (not just used for the
+    /// embed's title link) so a caller that only has a Listing in hand (e.g. the Discord "Buy
+    /// Now" success card) can build the same URL for an Inspect button without duplicating this
+    /// switch. Discord won't linkify a steam:// inspect link anywhere (message text, masked
+    /// markdown links, or Components Link buttons all refuse/ignore it) — this https page is the
+    /// actual clickable stand-in, and the marketplace's own site can hand off to steam:// from
+    /// the browser, which Discord itself won't do.</summary>
+    public static string? ListingUrl(Marketplace marketplace, string listingId) => marketplace switch
     {
         Marketplace.CSFloat when listingId.Length > 0 => $"https://csfloat.com/item/{Uri.EscapeDataString(listingId)}",
         _ => null,
