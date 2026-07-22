@@ -262,11 +262,13 @@ public sealed class DiscordNotificationService(
     {
         // Deliberately a text field, not a Link button: Discord's Components API only allows
         // http/https/discord URLs on a Link button and rejects (failing the whole send) anything
-        // else — and a CS2 inspect link is always steam://. Embed field text has no such
-        // restriction, so it's appended to the field list here instead.
+        // else — and a CS2 inspect link is always steam://. And deliberately the BARE url, not a
+        // masked "[Open in-game](url)" markdown link: Discord's masked-link renderer apparently
+        // doesn't linkify non-http(s) schemes either (shows the literal brackets/url as plain
+        // text instead) — but a bare, unmasked steam:// URL still gets auto-linkified.
         var fields = content.Fields.Select(f => new { name = f.Name, value = f.Value, inline = f.Inline }).ToList();
         if (content.InspectUrl is not null)
-            fields.Add(new { name = "🔍 Inspect", value = $"[Open in-game]({content.InspectUrl})", inline = false });
+            fields.Add(new { name = "🔍 Inspect", value = content.InspectUrl, inline = false });
 
         return new Dictionary<string, object?>
         {
