@@ -50,6 +50,18 @@ public partial class MainWindow : Window
         Activate();
     });
 
+    /// <summary>Called when a second Orbit launch is refused by the single-instance guard: bring
+    /// this (the already-running) window to the front, same as the tray's Open command, so the
+    /// user sees their existing instance instead of nothing happening.</summary>
+    public void SurfaceFromAnotherInstance()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+
     private void OnTrayExitRequested(object? sender, EventArgs e) => Dispatcher.Invoke(() =>
     {
         _allowClose = true;

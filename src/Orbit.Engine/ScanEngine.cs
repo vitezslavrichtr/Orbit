@@ -43,10 +43,17 @@ public sealed class ScanEngine(
     // when its price changes. Cleared on Stop.
     private readonly ConcurrentDictionary<string, byte> _snapshottedListings = new();
 
+    // Serializes every lifecycle transition (Start/Stop and the loop's own emergency-stop
+    // teardown) so the IsRunning check-and-set plus the _loopCts/_loopTask swap is atomic across
+    // the two threads that can drive it: the WPF UI thread (dashboard Start/Stop) and Discord.Net
+    // gateway threads (/pause, /resume, /emergencystop). Without it a double Start could spawn two
+    // loops and orphan one, and a Stop racing the loop's own teardown could Cancel() a disposed CTS.
+    private readonly SemaphoreSlim _stateGate = new(1, 1);
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
+    private volatile bool _isRunning;
 
-    public bool IsRunning { get; private set; }
+    public bool IsRunning => _isRunning;
 
     public event EventHandler<ListingEvaluatedEventArgs>? ListingEvaluated;
     public event EventHandler<ScanCompletedEventArgs>? ScanCompleted;
@@ -68,29 +75,82 @@ public sealed class ScanEngine(
     /// "Discord" for a /resume command. Purely descriptive: forwarded verbatim on
     /// RunningStateChanged so a listener (the Dashboard) can react differently depending on
     /// whether IT was the one that made this call or something else did.</param>
-    public Task StartAsync(string source = "Dashboard")
+    public async Task StartAsync(string source = "Dashboard")
     {
-        if (IsRunning) return Task.CompletedTask;
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        var started = false;
+        try
+        {
+            if (_isRunning) return;
 
-        // Dispose any CancellationTokenSource left over from a previous run before replacing it,
-        // so repeated start/stop cycles don't leak one CTS per start.
-        _loopCts?.Dispose();
-        _loopCts = new CancellationTokenSource();
-        IsRunning = true;
-        _loopTask = RunLoopAsync(_loopCts.Token);
-        RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(true, source));
-        return Task.CompletedTask;
+            // Dispose any CancellationTokenSource left over from a previous run before replacing it,
+            // so repeated start/stop cycles don't leak one CTS per start.
+            _loopCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _loopCts = cts;
+            _isRunning = true;
+
+            // Run the loop on the thread pool, NOT inline on the caller's context. Started from the
+            // dashboard the caller is the WPF UI thread; without this the loop would capture the
+            // dispatcher SynchronizationContext and every continuation (including its parked
+            // Task.Delay) would resume on the UI thread — so at exit, when OnExit blocks the UI
+            // thread awaiting DisposeAsync, the loop's cancellation continuation could never run and
+            // the process would hang forever. On the pool the loop always completes on Cancel().
+            _loopTask = Task.Run(() => RunLoopAsync(cts.Token));
+
+            // The loop body is fully guarded, but if it ever faults OUTSIDE that region (e.g. the
+            // opening ScanStarted log throws on a momentarily-locked DB) the task would fault with
+            // IsRunning stuck true and the Dashboard wedged on "Scanning…". Self-heal instead.
+            _ = _loopTask.ContinueWith(
+                t => OnLoopFaulted(t.Exception),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+
+            started = true;
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        // Raise outside the gate: a handler must never be able to re-enter a lifecycle method and
+        // deadlock on the semaphore.
+        if (started)
+            RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(true, source));
     }
 
     public async Task StopAsync(string source = "Dashboard")
     {
-        if (!IsRunning) return;
-        _loopCts?.Cancel();
-        if (_loopTask is not null)
+        CancellationTokenSource? cts;
+        Task? loopTask;
+
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            try { await _loopTask; } catch (OperationCanceledException) { /* expected on stop */ }
+            if (!_isRunning) return;
+            // Snapshot the loop handles under the gate, then release BEFORE awaiting the loop:
+            // holding the gate across `await loopTask` would deadlock against the loop's own
+            // emergency-stop teardown, which needs the same gate.
+            cts = _loopCts;
+            loopTask = _loopTask;
         }
-        await ApplyStoppedStateAsync(source);
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        // The loop may have disposed this CTS already via its own emergency-stop teardown; Cancel()
+        // on a disposed CTS throws, and that's a benign "already stopping" signal, not an error.
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { /* loop already tore down */ }
+
+        if (loopTask is not null)
+        {
+            // Swallow everything: cancellation is expected, and a loop that faulted for any other
+            // reason has already stopped — StopAsync only needs to guarantee it's done, and must
+            // never rethrow a stored fault (that would make the Stop button itself throw).
+            try { await loopTask.ConfigureAwait(false); } catch { /* loop is terminal either way */ }
+        }
+
+        await ApplyStoppedStateAsync(source).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -104,20 +164,76 @@ public sealed class ScanEngine(
     /// </summary>
     private async Task ApplyStoppedStateAsync(string source)
     {
-        if (!IsRunning) return;
-        IsRunning = false;
-        _snapshottedListings.Clear();
-        _loopCts?.Dispose();
-        _loopCts = null;
-        // RunLoopAsync logs "Scanning started." on entry but nothing logged the other half of that
-        // pair — a manual Stop (or the app exiting mid-scan) left no trace at all in the Activity Log.
-        await activityLog.LogAsync(ActivityEventType.ScanStopped, "Scanning stopped.");
+        var raise = false;
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_isRunning) return;
+            _isRunning = false;
+            _snapshottedListings.Clear();
+            _loopCts?.Dispose();
+            _loopCts = null;
+            raise = true;
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        if (!raise) return;
+
+        // Teardown must never throw — it runs from the loop's own fault path too, and a failure to
+        // write the "stopped" line can't be allowed to leave IsRunning cleared but the resync event
+        // unraised. RunLoopAsync logs "Scanning started." on entry; this is the other half of that
+        // pair, so a manual Stop (or the app exiting mid-scan) still leaves a trace.
+        try
+        {
+            await activityLog.LogAsync(ActivityEventType.ScanStopped, "Scanning stopped.").ConfigureAwait(false);
+        }
+        catch { /* logging is best-effort during teardown */ }
+
         RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(false, source));
+    }
+
+    /// <summary>
+    /// Backstop for a loop task that faulted outside its own guarded region (it shouldn't, but a
+    /// rooted faulted task would otherwise sit with IsRunning stuck true and never resurface).
+    /// Fire-and-forget on a thread-pool thread.
+    /// </summary>
+    private void OnLoopFaulted(AggregateException? error) => _ = ResetAfterFaultAsync(error);
+
+    private async Task ResetAfterFaultAsync(AggregateException? error)
+    {
+        try
+        {
+            var baseError = error?.GetBaseException();
+            if (baseError is not null and not OperationCanceledException)
+                ScanError?.Invoke(this, new ScanErrorEventArgs($"Scan loop stopped unexpectedly: {baseError.Message}", baseError));
+            await ApplyStoppedStateAsync("LoopFault").ConfigureAwait(false);
+        }
+        catch { /* fault recovery must never itself throw */ }
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
     {
-        await activityLog.LogAsync(ActivityEventType.ScanStarted, "Scanning started.", ct);
+        try
+        {
+            await activityLog.LogAsync(ActivityEventType.ScanStarted, "Scanning started.", ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await ApplyStoppedStateAsync("Cancelled").ConfigureAwait(false);
+            return;
+        }
+        catch (Exception ex)
+        {
+            // The first thing the loop does is a DB write; if the DB is momentarily locked the
+            // instant the user hits Start, don't fault the whole task (that would wedge
+            // IsRunning=true). Surface it and tear down cleanly so Start can simply be retried.
+            ScanError?.Invoke(this, new ScanErrorEventArgs($"Could not start scanning: {ex.Message}", ex));
+            await ApplyStoppedStateAsync("StartupFault").ConfigureAwait(false);
+            return;
+        }
 
         while (!ct.IsCancellationRequested)
         {
@@ -466,8 +582,11 @@ public sealed class ScanEngine(
 
     public async ValueTask DisposeAsync()
     {
-        await StopAsync();
+        // ConfigureAwait(false) throughout the teardown chain so that when OnExit blocks the UI
+        // thread on this DisposeAsync, none of its continuations need the (blocked) UI thread.
+        await StopAsync().ConfigureAwait(false);
         _loopCts?.Dispose();
+        _stateGate.Dispose();
         // PurchaseGate is a DI-owned singleton shared with PurchaseExecutor — not ours to dispose.
     }
 }

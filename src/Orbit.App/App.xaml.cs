@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,15 @@ public partial class App : Application
 
     private string? _lastDialogMessage;
     private DateTime _lastDialogAtUtc = DateTime.MinValue;
+
+    // Session-scoped names (no Global\ prefix) — the case we're guarding is the same user double-
+    // launching a tray-minimized Orbit, which is always within one session. The GUID suffix keeps
+    // the names from colliding with any unrelated app's mutex.
+    private const string SingleInstanceMutexName = "Orbit-SingleInstance-3f9a1c7b-6e21-4d0a-9b8e-1c2d3e4f5a6b";
+    private const string ShowWindowEventName = "Orbit-ShowWindow-3f9a1c7b-6e21-4d0a-9b8e-1c2d3e4f5a6b";
+    private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _showWindowSignal;
+    private RegisteredWaitHandle? _showWindowRegistration;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -38,6 +48,37 @@ public partial class App : Application
             args.SetObserved();
         };
 
+        // Refuse to become a second process BEFORE touching orbit.db or the Discord gateway. Two
+        // instances would share one SQLite file AND each keep its own in-memory money-safety state
+        // (PurchaseGate, daily-spend/purchase-count reads), so the same opportunity could be bought
+        // twice in Live mode with the caps silently overrun. If one is already running, poke it to
+        // surface its window and exit.
+        if (!TryAcquireSingleInstance())
+        {
+            Shutdown();
+            return;
+        }
+
+        // async void with no guard = a startup exception (e.g. a locked DB during migration) gets
+        // swallowed by DispatcherUnhandledException, leaving a headless zombie: no window, no tray
+        // icon, process still resident. Catch it here and exit cleanly instead.
+        try
+        {
+            await InitializeAsync();
+        }
+        catch (Exception ex)
+        {
+            LogCrash(ex, "OnStartup");
+            MessageBox.Show(
+                $"Orbit couldn't start.\n\n{ex.Message}\n\nDetails were written to the crash log. " +
+                "If Orbit was already running, close the other copy and try again.",
+                "Orbit — startup failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown();
+        }
+    }
+
+    private async Task InitializeAsync()
+    {
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddDebug());
         services.AddOrbitData();
@@ -108,20 +149,98 @@ public partial class App : Application
 
         var mainWindow = Services.GetRequiredService<MainWindow>();
         mainWindow.Show();
+
+        // Now that the window exists, start listening for a second launch that wants us to surface it.
+        RegisterSecondInstanceListener(mainWindow);
+    }
+
+    /// <summary>
+    /// Acquires the single-instance mutex. Returns true if this is the first (or only) instance and
+    /// startup should continue; false if another instance already owns it (we've signalled that one
+    /// to surface its window and this process should exit). Never blocks startup on an OS error —
+    /// if the named mutex can't be created it degrades to allowing the launch.
+    /// </summary>
+    private bool TryAcquireSingleInstance()
+    {
+        var createdNew = false;
+        try
+        {
+            _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out createdNew);
+        }
+        catch (AbandonedMutexException)
+        {
+            // A previous instance crashed while holding it — ownership passes to us, which is fine.
+            createdNew = true;
+        }
+        catch (Exception ex)
+        {
+            LogCrash(ex, "SingleInstance.Acquire");
+            return true; // don't refuse to launch just because the guard couldn't be set up
+        }
+
+        if (createdNew)
+        {
+            try { _showWindowSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName); }
+            catch (Exception ex) { LogCrash(ex, "SingleInstance.Signal"); }
+            return true;
+        }
+
+        // Another instance holds the mutex: ask it to bring its window to the front, then exit.
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(ShowWindowEventName, out var existing))
+            {
+                existing.Set();
+                existing.Dispose();
+            }
+        }
+        catch (Exception ex)
+        {
+            LogCrash(ex, "SingleInstance.Notify");
+        }
+        return false;
+    }
+
+    private void RegisterSecondInstanceListener(MainWindow window)
+    {
+        if (_showWindowSignal is null) return;
+        _showWindowRegistration = ThreadPool.RegisterWaitForSingleObject(
+            _showWindowSignal,
+            (_, _) => window.Dispatcher.BeginInvoke(window.SurfaceFromAnotherInstance),
+            state: null, millisecondsTimeOutInterval: Timeout.Infinite, executeOnlyOnce: false);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        // Disposes IDisposable/IAsyncDisposable singletons — most importantly the tray
-        // NotifyIcon, which would otherwise linger as a ghost icon in the system tray after the
-        // process exits. ScanEngine only implements IAsyncDisposable, so the container's
-        // synchronous Dispose() throws ("type only implements IAsyncDisposable") — DisposeAsync
-        // is the one the built-in ServiceProvider supports for that case; block on it since the
-        // app is exiting anyway.
+        // Stop listening for second-instance signals and release the mutex early, so a relaunch
+        // immediately after exit isn't rejected against a mutex we're still holding.
+        try { _showWindowRegistration?.Unregister(null); } catch { /* best-effort teardown */ }
+        try { _showWindowSignal?.Dispose(); } catch { /* best-effort teardown */ }
+
+        // Disposes IDisposable/IAsyncDisposable singletons — most importantly the tray NotifyIcon,
+        // which would otherwise linger as a ghost icon after the process exits. The scan loop and
+        // Discord background tasks are detached (Task.Run) with ConfigureAwait(false) teardown, so
+        // blocking here no longer deadlocks the UI thread — but bound the wait anyway so a wedged
+        // gateway logout can never hang exit. On timeout we proceed and let the process terminate.
         if (Services is IAsyncDisposable asyncDisposable)
         {
-            asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            try
+            {
+                var disposeTask = asyncDisposable.DisposeAsync().AsTask();
+                if (!disposeTask.Wait(TimeSpan.FromSeconds(8)))
+                {
+                    LogCrash(new TimeoutException("Container disposal did not finish within 8s at exit."), "OnExit.DisposeAsync");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex, "OnExit.DisposeAsync");
+            }
         }
+
+        try { _singleInstanceMutex?.ReleaseMutex(); } catch { /* not owned / already released */ }
+        try { _singleInstanceMutex?.Dispose(); } catch { /* best-effort teardown */ }
+
         base.OnExit(e);
     }
 

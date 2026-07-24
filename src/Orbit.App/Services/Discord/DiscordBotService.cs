@@ -38,7 +38,13 @@ public sealed class DiscordBotService : IAsyncDisposable
     private readonly DiscordSocketClient _client;
     private readonly InteractionService _interactions;
 
-    private readonly Channel<DiscordDmRequest> _outbox = Channel.CreateUnbounded<DiscordDmRequest>();
+    // Bounded so a prolonged gateway outage (revoked token, days offline) can't grow the queue
+    // without limit on a process meant to run for days. DropOldest keeps WriteAsync non-blocking
+    // (callers never await backpressure) and discards the stalest queued DM once full — the
+    // periodic loops below also skip enqueuing while disconnected, so in practice the cap is a
+    // belt-and-suspenders ceiling, not something normal operation ever approaches.
+    private readonly Channel<DiscordDmRequest> _outbox = Channel.CreateBounded<DiscordDmRequest>(
+        new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly ConcurrentDictionary<int, PendingApproval> _pendingApprovals = new();
     private readonly ConcurrentDictionary<string, PendingOpportunity> _pendingOpportunities = new();
 
@@ -165,10 +171,14 @@ public sealed class DiscordBotService : IAsyncDisposable
         var lifetimeToken = _lifetimeCts.Token;
         _connectedAtUtc = DateTimeOffset.UtcNow;
         _lastHeartbeatAtUtc = _connectedAtUtc;
-        _drainTask = DrainOutboxAsync(lifetimeToken);
-        _sweepTask = SweepExpiredApprovalsAsync(lifetimeToken);
-        _heartbeatTask = HeartbeatLoopAsync(lifetimeToken);
-        _dailySummaryTask = DailySummaryLoopAsync(lifetimeToken);
+        // Task.Run so these loops run on the thread pool rather than capturing whatever context
+        // called StartAsync (the WPF UI thread, since OnStartup fires this). That keeps StopAsync's
+        // `await task` at exit from depending on the UI thread — which OnExit blocks — so shutdown
+        // can't deadlock the same way the scan loop otherwise would.
+        _drainTask = Task.Run(() => DrainOutboxAsync(lifetimeToken));
+        _sweepTask = Task.Run(() => SweepExpiredApprovalsAsync(lifetimeToken));
+        _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(lifetimeToken));
+        _dailySummaryTask = Task.Run(() => DailySummaryLoopAsync(lifetimeToken));
     }
 
     public async Task StopAsync()
@@ -179,13 +189,16 @@ public sealed class DiscordBotService : IAsyncDisposable
         foreach (var task in new[] { _drainTask, _sweepTask, _heartbeatTask, _dailySummaryTask })
         {
             if (task is null) continue;
-            try { await task; } catch (OperationCanceledException) { /* expected on stop */ }
+            // Swallow ALL exceptions, not just cancellation: a loop that previously faulted must not
+            // rethrow here and skip LogoutAsync/StopAsync for the remaining tasks. ConfigureAwait so
+            // teardown never needs the UI thread OnExit has blocked.
+            try { await task.ConfigureAwait(false); } catch { /* task is terminal either way */ }
         }
 
         try
         {
-            await _client.LogoutAsync();
-            await _client.StopAsync();
+            await _client.LogoutAsync().ConfigureAwait(false);
+            await _client.StopAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -474,15 +487,32 @@ public sealed class DiscordBotService : IAsyncDisposable
             try { await Task.Delay(TimeSpan.FromMinutes(intervalMinutes), ct); }
             catch (OperationCanceledException) { break; }
 
-            if (!_settings.ScanSettings.DiscordHeartbeatEnabled || !_settings.ScanSettings.DiscordDmEnabled) continue;
+            // Guard the whole body (not just the Delay): a single transient DB error from
+            // GetSinceAsync must skip ONE heartbeat, not fault the task and silently kill the
+            // heartbeat — the one signal that tells the user an unattended bot is still alive — for
+            // the rest of the process's life. Mirrors SweepExpiredApprovalsAsync's per-iteration guard.
+            try
+            {
+                if (!_settings.ScanSettings.DiscordHeartbeatEnabled || !_settings.ScanSettings.DiscordDmEnabled) continue;
+                // A heartbeat is a "right now" liveness ping; queuing it while offline only to flush a
+                // stale flood on reconnect is worse than skipping it.
+                if (State != DiscordConnectionState.Connected) continue;
 
-            var since = _lastHeartbeatAtUtc;
-            _lastHeartbeatAtUtc = DateTimeOffset.UtcNow;
-            var runs = await _scanRunRepository.GetSinceAsync(since.UtcDateTime, ct);
+                var since = _lastHeartbeatAtUtc;
+                _lastHeartbeatAtUtc = DateTimeOffset.UtcNow;
+                var runs = await _scanRunRepository.GetSinceAsync(since.UtcDateTime, ct);
 
-            var embed = DiscordEmbedFormatter.ForHeartbeat(
-                DateTimeOffset.UtcNow - _connectedAtUtc, runs.Count, runs.Sum(r => r.Matched), runs.Sum(r => r.Purchased));
-            await EnqueueDmAsync(embed);
+                var embed = DiscordEmbedFormatter.ForHeartbeat(
+                    DateTimeOffset.UtcNow - _connectedAtUtc, runs.Count, runs.Sum(r => r.Matched), runs.Sum(r => r.Purchased));
+                await EnqueueDmAsync(embed);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Heartbeat iteration failed; skipping one heartbeat");
+                await SafeLogAsync(ActivityEventType.NotificationDeliveryFailed,
+                    $"Discord heartbeat skipped due to a transient error: {ex.Message}");
+            }
         }
     }
 
@@ -495,12 +525,34 @@ public sealed class DiscordBotService : IAsyncDisposable
             try { await Task.Delay(TimeSpan.FromHours(24), ct); }
             catch (OperationCanceledException) { break; }
 
-            if (!_settings.ScanSettings.DiscordDailySummaryEnabled || !_settings.ScanSettings.DiscordDmEnabled) continue;
+            // Same per-iteration guard as the heartbeat: a transient StatisticsService/DB failure
+            // must skip one summary, not silently kill the daily-summary loop forever.
+            try
+            {
+                if (!_settings.ScanSettings.DiscordDailySummaryEnabled || !_settings.ScanSettings.DiscordDmEnabled) continue;
+                if (State != DiscordConnectionState.Connected) continue;
 
-            var today = await _statisticsService.BuildAsync(StatsPeriod.Today, ct);
-            var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
-            await EnqueueDmAsync(DiscordEmbedFormatter.ForDailySummary(today, symbol));
+                var today = await _statisticsService.BuildAsync(StatsPeriod.Today, ct);
+                var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
+                await EnqueueDmAsync(DiscordEmbedFormatter.ForDailySummary(today, symbol));
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Daily summary iteration failed; will retry next cycle");
+                await SafeLogAsync(ActivityEventType.NotificationDeliveryFailed,
+                    $"Discord daily summary skipped due to a transient error: {ex.Message}");
+            }
         }
+    }
+
+    /// <summary>Activity-log write that can't itself throw — used from the periodic loops' catch
+    /// handlers, where the DB may be exactly what just failed and a throwing log would re-kill the
+    /// very loop the catch is trying to keep alive.</summary>
+    private async Task SafeLogAsync(ActivityEventType type, string message)
+    {
+        try { await _activityLog.LogAsync(type, message); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Failed to write an activity-log entry"); }
     }
 
     private async Task OnReadyAsync()

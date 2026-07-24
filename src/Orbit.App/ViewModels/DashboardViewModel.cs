@@ -96,7 +96,7 @@ public partial class DashboardViewModel : ObservableObject
         _scanEngine.RunningStateChanged += OnRunningStateChanged;
         // Otherwise, changing the currency from Settings' own dropdown would leave this pill
         // showing the stale value until the app restarted.
-        _settingsService.SettingsChanged += (_, _) => _dispatcher.Invoke(() => Currency = _settingsService.ScanSettings.DisplayCurrency);
+        _settingsService.SettingsChanged += (_, _) => _dispatcher.BeginInvoke(() => Currency = _settingsService.ScanSettings.DisplayCurrency);
 
         Currency = _settingsService.ScanSettings.DisplayCurrency;
         EmergencyStopActive = _settingsService.SafetySettings.EmergencyStop;
@@ -133,7 +133,7 @@ public partial class DashboardViewModel : ObservableObject
     private async Task RefreshPendingApprovalsAsync()
     {
         var pending = await _purchaseRepository.GetPendingConfirmationAsync();
-        _dispatcher.Invoke(() =>
+        _ = _dispatcher.BeginInvoke(() =>
         {
             PendingApprovals.Clear();
             foreach (var p in pending) PendingApprovals.Add(new PendingPurchaseDisplay(p));
@@ -206,7 +206,7 @@ public partial class DashboardViewModel : ObservableObject
     {
         if (!e.MatchedFilter) return;
 
-        _dispatcher.Invoke(() =>
+        _dispatcher.BeginInvoke(() =>
         {
             RecentListings.Insert(0, new ListingRowViewModel(e.Listing, e.Profit));
             while (RecentListings.Count > MaxVisibleListings)
@@ -225,7 +225,7 @@ public partial class DashboardViewModel : ObservableObject
 
     private void OnScanCompleted(object? sender, ScanCompletedEventArgs e)
     {
-        _dispatcher.Invoke(() =>
+        _dispatcher.BeginInvoke(() =>
         {
             StatusText = $"{e.ListingsScanned} scanned · {e.Matched} matched · {e.Purchased} bought";
 
@@ -242,7 +242,7 @@ public partial class DashboardViewModel : ObservableObject
     private void OnScanError(object? sender, ScanErrorEventArgs e)
     {
         // Full detail is logged to the Activity Log; the status bar only has room for a short pointer to it.
-        _dispatcher.Invoke(() => StatusText = "Scan issue — check Activity Log");
+        _dispatcher.BeginInvoke(() => StatusText = "Scan issue — check Activity Log");
     }
 
     /// <summary>
@@ -254,7 +254,7 @@ public partial class DashboardViewModel : ObservableObject
     /// </summary>
     private void OnRunningStateChanged(object? sender, ScanRunningStateChangedEventArgs e)
     {
-        _dispatcher.Invoke(() =>
+        _dispatcher.BeginInvoke(() =>
         {
             IsScanning = e.IsRunning;
             if (e.Source == "Discord-EmergencyStop")
@@ -314,7 +314,7 @@ public partial class DashboardViewModel : ObservableObject
         var percent = invested == 0m ? 0m : Math.Round(realized / invested * 100m, 1, MidpointRounding.AwayFromZero);
         var buckets = BuildRealizedEquityCurve(inRange, since);
 
-        _dispatcher.Invoke(() =>
+        _ = _dispatcher.BeginInvoke(() =>
         {
             PeriodValue = realized;
             PeriodChangePercent = percent;
@@ -337,7 +337,7 @@ public partial class DashboardViewModel : ObservableObject
         var todayStats = await _statisticsService.BuildAsync(StatsPeriod.Today);
         var s = view.Summary;
 
-        _dispatcher.Invoke(() =>
+        _ = _dispatcher.BeginInvoke(() =>
         {
             Unrealized = s.UnrealizedProfit;
             UnrealizedLabel = s.PricedHoldings > 0

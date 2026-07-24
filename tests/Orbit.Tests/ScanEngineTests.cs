@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Orbit.Core;
 using Orbit.Data;
@@ -67,6 +68,61 @@ public sealed class ScanEngineTests : IDisposable
         public Task<MarketplaceResult<IReadOnlyList<RecentSale>>> GetRecentSalesAsync(string marketHashName, CancellationToken ct = default) =>
             Task.FromResult<MarketplaceResult<IReadOnlyList<RecentSale>>>(
                 new MarketplaceResult<IReadOnlyList<RecentSale>>.Success([]));
+    }
+
+    /// <summary>A factory whose contexts always throw on creation — simulates a locked/unavailable
+    /// DB so the scan loop's opening ScanStarted log fails.</summary>
+    private sealed class ThrowingDbFactory : IDbContextFactory<OrbitDbContext>
+    {
+        public OrbitDbContext CreateDbContext() =>
+            throw new InvalidOperationException("DB unavailable (simulated lock).");
+    }
+
+    /// <summary>A single-threaded, non-pumping SynchronizationContext used to model the WPF UI
+    /// thread. Posted continuations only run while the thread is idle in its pump loop; while it is
+    /// busy inside <see cref="RunOnThreadBlocking"/> (our stand-in for OnExit's blocking wait) the
+    /// queue is NOT drained — exactly the condition under which the old code deadlocked.</summary>
+    private sealed class SingleThreadSyncContext : SynchronizationContext, IDisposable
+    {
+        private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = new();
+        private readonly Thread _thread;
+
+        public SingleThreadSyncContext()
+        {
+            _thread = new Thread(Pump) { IsBackground = true, Name = "test-ui-thread" };
+            _thread.Start();
+        }
+
+        private void Pump()
+        {
+            SetSynchronizationContext(this);
+            foreach (var (callback, state) in _queue.GetConsumingEnumerable()) callback(state);
+        }
+
+        public override void Post(SendOrPostCallback d, object? state) => _queue.Add((d, state));
+
+        /// <summary>Runs <paramref name="action"/> ON the single thread and blocks the caller until
+        /// it returns. The thread does not pump its queue while the action runs.</summary>
+        public void RunOnThreadBlocking(Action action)
+        {
+            using var done = new ManualResetEventSlim();
+            Exception? error = null;
+            _queue.Add((_ =>
+            {
+                try { action(); }
+                catch (Exception ex) { error = ex; }
+                finally { done.Set(); }
+            }, null));
+            done.Wait();
+            if (error is not null) throw error;
+        }
+
+        public void Dispose()
+        {
+            _queue.CompleteAdding();
+            _thread.Join(TimeSpan.FromSeconds(5));
+            _queue.Dispose();
+        }
     }
 
     private readonly TempDbFactory _dbFactory = new();
@@ -296,5 +352,80 @@ public sealed class ScanEngineTests : IDisposable
 
         // And a subsequent StopAsync is a clean no-op (IsRunning already false) — no throw.
         await _engine.StopAsync();
+    }
+
+    [Fact]
+    public void DisposeAsync_WhileScanning_DoesNotDeadlockWhenStartedUnderABlockingUiContext()
+    {
+        // Regression for the exit-deadlock: the scan loop used to run inline on the caller's
+        // SynchronizationContext (the WPF UI thread when started from the dashboard). At exit
+        // OnExit blocks that same thread on DisposeAsync, so the loop's cancellation continuation —
+        // pinned to the now-blocked context — could never run and the process hung forever. The
+        // loop is now detached via Task.Run, so it completes on the thread pool regardless.
+        _client.Listings.Add(BuildProfitableListing("a1"));
+        using var uiContext = new SingleThreadSyncContext();
+
+        var disposed = false;
+        uiContext.RunOnThreadBlocking(() =>
+        {
+            // Start under the (single-threaded) UI context, then block that same thread on
+            // DisposeAsync — the exact shape of App.OnExit. The blocking calls here are the whole
+            // point of the repro (sync-over-async on the UI thread), so xUnit1031 is expected.
+#pragma warning disable xUnit1031
+            _engine.StartAsync().GetAwaiter().GetResult();
+            disposed = _engine.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
+#pragma warning restore xUnit1031
+        });
+
+        Assert.True(disposed, "DisposeAsync deadlocked — the scan loop's continuation was pinned to the blocked UI context.");
+        Assert.False(_engine.IsRunning);
+    }
+
+    [Fact]
+    public async Task ConcurrentStartStop_FromManyThreads_NeverThrowsAndSettlesStopped()
+    {
+        // Start/Stop/teardown are reachable from both the UI thread and Discord gateway threads.
+        // Hammering them concurrently must not throw (e.g. ObjectDisposedException from Cancel()ing
+        // a CTS the loop's own teardown just disposed) nor leave an orphaned loop running.
+        _client.Listings.Add(BuildProfitableListing("a1"));
+
+        var tasks = new List<Task>();
+        for (var i = 0; i < 40; i++)
+        {
+            tasks.Add(Task.Run(() => _engine.StartAsync("A")));
+            tasks.Add(Task.Run(() => _engine.StopAsync("B")));
+        }
+
+        await Task.WhenAll(tasks); // rethrows if any lifecycle call threw
+
+        await _engine.StopAsync(); // final settle
+        Assert.False(_engine.IsRunning);
+    }
+
+    [Fact]
+    public async Task StartAsync_OpeningLogThrows_SurfacesErrorAndResetsIsRunning()
+    {
+        // Regression: RunLoopAsync's opening ScanStarted log runs before the per-cycle try/catch.
+        // If it threw (a momentarily-locked DB the instant the user hits Start) the loop task
+        // faulted with IsRunning stuck true — the Dashboard wedged on "Scanning…" with no recovery
+        // short of a restart. It must now surface the error and tear down to a stopped state.
+        var badActivityLog = new ActivityLogRepository(new ThrowingDbFactory());
+        var settings = new AppSettingsService(new SettingsRepository(_dbFactory), badActivityLog);
+        var gate = new PurchaseGate();
+        var executor = new PurchaseExecutor(_client, _purchases, badActivityLog, settings, gate);
+        await using var engine = new ScanEngine(
+            _client, new EmptySalesHistorySource(), Array.Empty<IPriceSource>(), settings,
+            _snapshots, _scanRuns, _purchases, badActivityLog, _blacklist, _watchlist, executor, gate);
+
+        ScanErrorEventArgs? error = null;
+        engine.ScanError += (_, e) => error = e;
+
+        await engine.StartAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (engine.IsRunning && DateTime.UtcNow < deadline) await Task.Delay(20);
+
+        Assert.False(engine.IsRunning);
+        Assert.NotNull(error);
     }
 }
