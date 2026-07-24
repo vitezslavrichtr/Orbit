@@ -22,7 +22,8 @@ public sealed class ScanEngine(
     ActivityLogRepository activityLog,
     BlacklistRepository blacklistRepository,
     WatchlistRepository watchlistRepository,
-    PurchaseExecutor purchaseExecutor) : IAsyncDisposable
+    PurchaseExecutor purchaseExecutor,
+    PurchaseGate purchaseGate) : IAsyncDisposable
 {
     // Raw per-sale sales history, keyed by market_hash_name — the same regardless of which
     // listing/float is being priced, so it's shared across every listing of that skin.
@@ -41,12 +42,6 @@ public sealed class ScanEngine(
     // "listingId:price" pairs already snapshotted this session; a listing is only re-saved
     // when its price changes. Cleared on Stop.
     private readonly ConcurrentDictionary<string, byte> _snapshottedListings = new();
-
-    // Serializes TryPurchaseCandidateAsync's check-then-act sequence (dedup check through the
-    // PurchaseEntity insert) so a Discord "Buy Now" click can never interleave with the scan
-    // loop's own purchase attempt — or with another concurrent click — for the same asset.
-    // Purchases are rare and already I/O-bound, so serializing them costs nothing measurable.
-    private readonly SemaphoreSlim _purchaseLock = new(1, 1);
 
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
@@ -77,6 +72,9 @@ public sealed class ScanEngine(
     {
         if (IsRunning) return Task.CompletedTask;
 
+        // Dispose any CancellationTokenSource left over from a previous run before replacing it,
+        // so repeated start/stop cycles don't leak one CTS per start.
+        _loopCts?.Dispose();
         _loopCts = new CancellationTokenSource();
         IsRunning = true;
         _loopTask = RunLoopAsync(_loopCts.Token);
@@ -92,8 +90,25 @@ public sealed class ScanEngine(
         {
             try { await _loopTask; } catch (OperationCanceledException) { /* expected on stop */ }
         }
+        await ApplyStoppedStateAsync(source);
+    }
+
+    /// <summary>
+    /// The single owner of "the scanner is now stopped" teardown: flips IsRunning, clears the
+    /// per-session snapshot dedup set, disposes the loop CTS, logs, and — crucially — raises
+    /// RunningStateChanged so every listener (Dashboard button, Discord) resyncs. Both the manual
+    /// StopAsync path AND the loop's own emergency-stop exit funnel through here so neither can
+    /// leave the UI believing the scanner is still running (or leak the CTS). Idempotent: the
+    /// IsRunning guard makes a second call (e.g. StopAsync resuming after the loop already tore
+    /// itself down on emergency stop) a no-op.
+    /// </summary>
+    private async Task ApplyStoppedStateAsync(string source)
+    {
+        if (!IsRunning) return;
         IsRunning = false;
         _snapshottedListings.Clear();
+        _loopCts?.Dispose();
+        _loopCts = null;
         // RunLoopAsync logs "Scanning started." on entry but nothing logged the other half of that
         // pair — a manual Stop (or the app exiting mid-scan) left no trace at all in the Activity Log.
         await activityLog.LogAsync(ActivityEventType.ScanStopped, "Scanning stopped.");
@@ -109,7 +124,10 @@ public sealed class ScanEngine(
             if (settingsService.SafetySettings.EmergencyStop)
             {
                 await activityLog.LogAsync(ActivityEventType.EmergencyStopTriggered, "Scan loop halted: emergency stop is active.", ct);
-                IsRunning = false;
+                // Funnel through the same teardown as a manual stop so the UI/Discord resync and
+                // the CTS is disposed — previously this set IsRunning=false inline and returned,
+                // leaving the Dashboard button stuck on "running" and a later Stop click a no-op.
+                await ApplyStoppedStateAsync("EmergencyStop");
                 return;
             }
 
@@ -257,16 +275,16 @@ public sealed class ScanEngine(
     /// piece of safety state (spend, purchase count, already-purchased assets) is likewise re-read
     /// fresh on every call.
     ///
-    /// The whole check-then-act sequence is serialized by <see cref="_purchaseLock"/>: before this
-    /// method existed, HandleApprovedCandidateAsync was only ever reached from the scan loop's own
-    /// single sequential task, so two purchase attempts for the same asset interleaving before
-    /// either committed was structurally impossible. Exposing this method to a second, independent
-    /// caller (a Discord button click) reintroduces that race unless calls are serialized here.
+    /// The whole check-then-act sequence is serialized by the shared <see cref="PurchaseGate"/>:
+    /// before this method existed, HandleApprovedCandidateAsync was only ever reached from the scan
+    /// loop's own single sequential task, so two purchase attempts for the same asset interleaving
+    /// before either committed was structurally impossible. Exposing this method to a second,
+    /// independent caller (a Discord button click) reintroduces that race unless calls are
+    /// serialized. The gate is shared with PurchaseExecutor.ConfirmPendingAsync so an auto-buy and
+    /// a manual approval can't both pass the daily-spend guard against the same stale read either.
     /// </summary>
-    public async Task<CandidatePurchaseResult> TryPurchaseCandidateAsync(Listing listing, CancellationToken ct = default)
-    {
-        await _purchaseLock.WaitAsync(ct);
-        try
+    public Task<CandidatePurchaseResult> TryPurchaseCandidateAsync(Listing listing, CancellationToken ct = default) =>
+        purchaseGate.RunExclusiveAsync(async () =>
         {
             if (await blacklistRepository.IsBlacklistedAsync(listing.SkinName, listing.AssetId, ct))
                 return CandidatePurchaseResult.Blocked("This item is blacklisted.");
@@ -291,12 +309,7 @@ public sealed class ScanEngine(
 
             var entity = await purchaseExecutor.HandleApprovedCandidateAsync(listing, profit, safety, ct);
             return CandidatePurchaseResult.Ok(entity);
-        }
-        finally
-        {
-            _purchaseLock.Release();
-        }
-    }
+        }, ct);
 
     /// <summary>
     /// Resolves the reference price for a listing: a float-matched recent-sales estimate
@@ -383,14 +396,17 @@ public sealed class ScanEngine(
     private async Task<(decimal MedianPrice, int SampleSize, IReadOnlyList<string> Sources)?> GetMarketMedianAsync(
         Listing listing, CancellationToken ct)
     {
-        var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}";
+        // Souvenir is part of the key: a Souvenir item and its ordinary variant share the same
+        // skin+wear+stattrak but trade at wildly different prices, so they must not collide on one
+        // cache entry or be asked the same (souvenir-blind) question.
+        var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}|{listing.Souvenir}";
         if (_marketMedianCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
         {
             return (cached.MedianPrice, cached.SampleSize, cached.Sources);
         }
 
         var results = await Task.WhenAll(priceSources.Select(source =>
-            source.GetReferencePriceAsync(listing.SkinName, listing.Wear, listing.StatTrak, ct: ct)));
+            source.GetReferencePriceAsync(listing.SkinName, listing.Wear, listing.StatTrak, listing.Souvenir, ct: ct)));
 
         var successes = results.OfType<MarketplaceResult<MarketReference>.Success>().Select(s => s.Value).ToList();
 
@@ -452,6 +468,6 @@ public sealed class ScanEngine(
     {
         await StopAsync();
         _loopCts?.Dispose();
-        _purchaseLock.Dispose();
+        // PurchaseGate is a DI-owned singleton shared with PurchaseExecutor — not ours to dispose.
     }
 }

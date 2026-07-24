@@ -69,6 +69,15 @@ public sealed class DiscordCommandModule(
             return;
         }
 
+        // Refuse to resume while emergency stop is active — mirrors the Dashboard's own guard.
+        // Without this, StartAsync would flip the UI to "running" and the scan loop would then
+        // immediately self-halt on the emergency-stop check, leaving a misleading "resumed" reply.
+        if (settings.SafetySettings.EmergencyStop)
+        {
+            await RespondAsync("Emergency stop is active — clear it in Orbit's Safety settings before resuming.", ephemeral: true);
+            return;
+        }
+
         await scanEngine.StartAsync("Discord");
         await RespondAsync("Scanner resumed.", ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Scanner resumed via Discord /resume command.");

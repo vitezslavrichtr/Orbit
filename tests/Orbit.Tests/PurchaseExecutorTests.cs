@@ -81,7 +81,7 @@ public sealed class PurchaseExecutorTests : IDisposable
         _purchases = new PurchaseRepository(_dbFactory);
         _activityLog = new ActivityLogRepository(_dbFactory);
         _settings = new AppSettingsService(new SettingsRepository(_dbFactory), _activityLog);
-        _executor = new PurchaseExecutor(_client, _purchases, _activityLog, _settings);
+        _executor = new PurchaseExecutor(_client, _purchases, _activityLog, _settings, new PurchaseGate());
     }
 
     public void Dispose() => _dbFactory.Dispose();
@@ -195,6 +195,32 @@ public sealed class PurchaseExecutorTests : IDisposable
         Assert.Equal(1, _client.BuyNowCalls);
         var reloaded = await _purchases.GetByIdAsync(entity.Id);
         Assert.Equal(PurchaseStatus.Filled, reloaded!.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_TwoConcurrentApprovalsOfDifferentRows_CannotBothExceedMaxDailySpend()
+    {
+        // Regression for the concurrent-approval daily-spend race: two DIFFERENT pending purchases
+        // approved at the same instant (e.g. desktop UI + Discord) used to each read the same stale
+        // spentToday, both pass the MaxDailySpend guard, and both buy — silently overrunning the
+        // cap. The shared PurchaseGate must serialize them so the second sees the first's spend.
+        var a = await SeedPendingLivePurchaseAsync(price: 60m, assetId: "a1");
+        var b = await SeedPendingLivePurchaseAsync(price: 60m, assetId: "a2");
+        await SetSafetyAsync(maxDailySpend: 100m); // one $60 fits; two ($120) must not
+
+        await Task.WhenAll(
+            Task.Run(() => _executor.ConfirmPendingAsync(a.Id)),
+            Task.Run(() => _executor.ConfirmPendingAsync(b.Id)));
+
+        var reloadedA = await _purchases.GetByIdAsync(a.Id);
+        var reloadedB = await _purchases.GetByIdAsync(b.Id);
+        var filled = new[] { reloadedA!, reloadedB! }.Count(p => p.Status == PurchaseStatus.Filled);
+        var pending = new[] { reloadedA!, reloadedB! }.Count(p => p.Status == PurchaseStatus.PendingConfirmation);
+
+        Assert.Equal(1, filled);   // exactly one bought
+        Assert.Equal(1, pending);  // the other blocked by the cap, left retriable
+        var settledSpend = await _purchases.GetSpentTodayAsync(TradeMode.Live);
+        Assert.True(settledSpend <= 100m, $"daily spend cap overrun: settled {settledSpend}");
     }
 
     [Fact]

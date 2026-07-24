@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Orbit.Core;
@@ -39,6 +40,7 @@ public partial class ActivityLogTabViewModel : ObservableObject
     private readonly ActivityLogRepository _activityLogRepository;
     private readonly PurchaseRepository _purchaseRepository;
     private readonly PurchaseExecutor _purchaseExecutor;
+    private readonly Dispatcher _dispatcher;
 
     public ObservableCollection<ActivityLogRowDisplay> Entries { get; } = [];
     public ObservableCollection<PendingPurchaseDisplay> PendingApprovals { get; } = [];
@@ -51,7 +53,13 @@ public partial class ActivityLogTabViewModel : ObservableObject
         _activityLogRepository = activityLogRepository;
         _purchaseRepository = purchaseRepository;
         _purchaseExecutor = purchaseExecutor;
-        _purchaseExecutor.PurchaseOccurred += (_, _) => _ = RefreshAsync();
+        // Captured on the UI thread at DI construction. PurchaseOccurred fires on whatever thread
+        // ran the purchase — the scan-loop background thread, or the Discord gateway thread for a
+        // Buy Now / Approve click — so the refresh (which clears+repopulates bound collections)
+        // must be marshaled here, or WPF throws a cross-thread CollectionChanged and this tab
+        // silently flips to an error exactly when an autonomous/Discord purchase happens.
+        _dispatcher = Dispatcher.CurrentDispatcher;
+        _purchaseExecutor.PurchaseOccurred += (_, _) => _dispatcher.BeginInvoke(() => _ = RefreshAsync());
     }
 
     [RelayCommand]

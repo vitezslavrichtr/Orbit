@@ -27,6 +27,13 @@ public static class SafetyGuard
 
         var reasons = new List<string>();
 
+        // Defense in depth: a non-positive listed price is never a real, buyable price — it can
+        // only come from a malformed/edge marketplace response that slipped through parsing. Never
+        // let it reach the buy path (where it would look like "free profit" to an absolute-profit
+        // filter). Parsing should already reject these, but this guarantees it regardless.
+        if (listing.ListedPrice <= 0)
+            reasons.Add($"Listed price {listing.ListedPrice} is not a valid, positive price.");
+
         if (alreadyPurchasedOrPendingAssetIds.Contains(listing.AssetId))
             reasons.Add("Duplicate: this asset was already purchased or is pending.");
 

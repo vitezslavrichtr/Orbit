@@ -120,6 +120,22 @@ public class CSFloatParsingTests
         Assert.Null(listing.EmbeddedReference);
     }
 
+    [Theory]
+    [InlineData("0")]        // zero
+    [InlineData("-500")]     // negative
+    [InlineData("null")]     // present but null
+    [InlineData("\"260\"")]  // present but a string, not a number
+    public void ParseListings_MissingOrNonPositivePrice_SkipsTheListing(string priceLiteral)
+    {
+        // A $0/unparseable price must never produce a listing (which would look like free money to
+        // an absolute-profit filter). Mirrors how the recent-sales parser rejects bad prices.
+        var json = $$"""
+            [{ "id": "1", "price": {{priceLiteral}}, {{BaseItem}} } }]
+            """;
+
+        Assert.Empty(CSFloatClient.ParseListings(Parse(json)));
+    }
+
     [Fact]
     public void ParseListings_ItemMetadata_ParsesIconPaintSeedInspectAndStickers()
     {

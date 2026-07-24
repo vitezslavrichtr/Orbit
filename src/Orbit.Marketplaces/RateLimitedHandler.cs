@@ -31,7 +31,7 @@ public sealed class RateLimitedHandler(TimeSpan minInterval) : DelegatingHandler
 
         if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         {
-            var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5);
+            var retryAfter = ResolveRetryAfter(response);
             await _gate.WaitAsync(ct);
             try
             {
@@ -44,5 +44,26 @@ public sealed class RateLimitedHandler(TimeSpan minInterval) : DelegatingHandler
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// Retry-After can be sent as either delta-seconds ("120") or an absolute HTTP-date; .NET
+    /// surfaces exactly one of Delta/Date accordingly. Reading only Delta silently dropped the
+    /// date form to a fixed 5s backoff — under-waiting against a server that asked for much
+    /// longer and inviting a repeat 429. Honor both forms; clamp a past/negative date (stale
+    /// header or clock skew) to the safe default rather than treating it as "no wait".
+    /// </summary>
+    internal static TimeSpan ResolveRetryAfter(HttpResponseMessage response)
+    {
+        var fallback = TimeSpan.FromSeconds(5);
+        var retryAfter = response.Headers.RetryAfter;
+        if (retryAfter?.Delta is { } delta)
+            return delta > TimeSpan.Zero ? delta : fallback;
+        if (retryAfter?.Date is { } date)
+        {
+            var remaining = date - DateTimeOffset.UtcNow;
+            return remaining > TimeSpan.Zero ? remaining : fallback;
+        }
+        return fallback;
     }
 }

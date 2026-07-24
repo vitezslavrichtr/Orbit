@@ -64,7 +64,10 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<decimal> GetSpentTodayAsync(TradeMode tradeMode, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var todayStartUtc = DateTime.UtcNow.Date;
+        // "Today" is the user's LOCAL calendar day, expressed as the equivalent UTC instant so it
+        // compares against the UTC-stored CreatedAtUtc. DateTime.UtcNow.Date reset the daily cap at
+        // UTC midnight — a couple of hours off the user's local midnight.
+        var todayStartUtc = DateTime.Today.ToUniversalTime();
         // SQLite's EF Core provider can't translate SUM() over decimal server-side —
         // pull today's (small) rowset into memory and sum client-side instead.
         var prices = await db.Purchases
@@ -79,7 +82,8 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<int> GetPurchaseCountTodayAsync(TradeMode tradeMode, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var todayStartUtc = DateTime.UtcNow.Date;
+        // Local calendar day as a UTC instant — see GetSpentTodayAsync.
+        var todayStartUtc = DateTime.Today.ToUniversalTime();
         return await db.Purchases
             .Where(p => p.TradeMode == tradeMode
                         && (p.Status == PurchaseStatus.Filled

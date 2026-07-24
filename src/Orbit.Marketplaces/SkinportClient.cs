@@ -31,9 +31,9 @@ public sealed class SkinportClient(HttpClient httpClient, Func<string?> credenti
     public Marketplace Marketplace => Marketplace.Skinport;
 
     public async Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
-        string skinName, SkinWear wear, bool statTrak, string? credentialOverride = null, CancellationToken ct = default)
+        string skinName, SkinWear wear, bool statTrak, bool souvenir = false, string? credentialOverride = null, CancellationToken ct = default)
     {
-        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir: false);
+        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir);
 
         // The items endpoint is Skinport's public catalog — no auth required, but we still
         // require a saved key for consistency with the rest of the app's credential model.

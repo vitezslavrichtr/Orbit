@@ -89,11 +89,12 @@ public sealed class ScanEngineTests : IDisposable
         _blacklist = new BlacklistRepository(_dbFactory);
         _watchlist = new WatchlistRepository(_dbFactory);
         _settings = new AppSettingsService(new SettingsRepository(_dbFactory), _activityLog);
-        var executor = new PurchaseExecutor(_client, _purchases, _activityLog, _settings);
+        var gate = new PurchaseGate();
+        var executor = new PurchaseExecutor(_client, _purchases, _activityLog, _settings, gate);
 
         _engine = new ScanEngine(
             _client, new EmptySalesHistorySource(), Array.Empty<IPriceSource>(), _settings,
-            _snapshots, _scanRuns, _purchases, _activityLog, _blacklist, _watchlist, executor);
+            _snapshots, _scanRuns, _purchases, _activityLog, _blacklist, _watchlist, executor, gate);
     }
 
     public void Dispose() => _dbFactory.Dispose();
@@ -262,5 +263,38 @@ public sealed class ScanEngineTests : IDisposable
         Assert.Equal(2, run.ListingsScanned);
         Assert.Equal(2, run.Matched);
         Assert.Equal(1, run.Purchased);
+    }
+
+    [Fact]
+    public async Task Loop_HaltedByEmergencyStop_ResetsIsRunningAndRaisesRunningStateChanged()
+    {
+        // Regression: the loop's inline emergency-stop exit used to set IsRunning=false and return
+        // WITHOUT raising RunningStateChanged, leaving the Dashboard button stuck on "running" and a
+        // later Stop click a silent no-op. It must funnel through the shared teardown instead.
+        await _settings.SaveSafetySettingsAsync(new SafetySettings { EmergencyStop = true });
+
+        var events = new List<ScanRunningStateChangedEventArgs>();
+        _engine.RunningStateChanged += (_, e) => { lock (events) events.Add(e); };
+
+        await _engine.StartAsync();
+
+        // The loop halts itself on its first iteration. Poll for the STOPPED event (not just the
+        // IsRunning flag): the flag flips a beat before the event fires — there's an await between
+        // them — so waiting on the event avoids sampling the list mid-teardown.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        ScanRunningStateChangedEventArgs? stopEvent = null;
+        while (DateTime.UtcNow < deadline)
+        {
+            lock (events) stopEvent = events.LastOrDefault(e => !e.IsRunning);
+            if (stopEvent is not null) break;
+            await Task.Delay(20);
+        }
+
+        Assert.False(_engine.IsRunning);
+        Assert.NotNull(stopEvent);
+        Assert.Equal("EmergencyStop", stopEvent!.Source);
+
+        // And a subsequent StopAsync is a clean no-op (IsRunning already false) — no throw.
+        await _engine.StopAsync();
     }
 }

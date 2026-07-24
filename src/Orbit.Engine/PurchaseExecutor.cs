@@ -16,7 +16,8 @@ public sealed class PurchaseExecutor(
     IMarketplaceClient csFloatClient,
     PurchaseRepository purchaseRepository,
     ActivityLogRepository activityLog,
-    AppSettingsService settingsService)
+    AppSettingsService settingsService,
+    PurchaseGate purchaseGate)
 {
     public event EventHandler<PurchaseEventArgs>? PurchaseOccurred;
 
@@ -79,7 +80,14 @@ public sealed class PurchaseExecutor(
     /// daily budget since then. A blocked approval stays PendingConfirmation with the reason in the
     /// Activity Log, so it can be retried once the blocker is cleared.
     /// </summary>
-    public async Task<PurchaseEntity?> ConfirmPendingAsync(int purchaseId, CancellationToken ct = default)
+    public Task<PurchaseEntity?> ConfirmPendingAsync(int purchaseId, CancellationToken ct = default) =>
+        // Serialized on the shared PurchaseGate (same gate the scan-loop buy path uses) so the
+        // daily-spend read + buy is atomic against a concurrent approval or auto-buy. Two approvals
+        // of different pending rows used to each read the same stale spentToday, both pass the
+        // MaxDailySpend check, and both spend — silently overrunning the user's daily cap.
+        purchaseGate.RunExclusiveAsync(() => ConfirmPendingCoreAsync(purchaseId, ct), ct);
+
+    private async Task<PurchaseEntity?> ConfirmPendingCoreAsync(int purchaseId, CancellationToken ct)
     {
         var entity = await purchaseRepository.GetByIdAsync(purchaseId, ct);
         if (entity is null || entity.Status != PurchaseStatus.PendingConfirmation) return null;
