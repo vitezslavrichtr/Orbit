@@ -22,7 +22,8 @@ public sealed class ScanSettings
     // the Profile page show two "Enable" switches already flipped for integrations that were
     // never set up. The service also gates on a non-empty URL/token, so off is the honest default.
     public bool DiscordNotificationsEnabled { get; init; }
-    public string DiscordWebhookUrl { get; init; } = "";
+    // The webhook URL is a bearer credential, so it lives in the encrypted SecretVault
+    // (CredentialKeys.DiscordWebhookUrl) — NOT in this plaintext settings blob.
 
     // Direct-message delivery via a Discord bot, independent of (and in addition to) the
     // webhook above. The bot token itself lives in the encrypted SecretVault, not here.

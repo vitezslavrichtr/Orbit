@@ -99,7 +99,9 @@ public partial class ProfileViewModel : ObservableObject
     {
         var s = _settingsService.ScanSettings;
         DiscordEnabled = s.DiscordNotificationsEnabled;
-        DiscordWebhookUrl = s.DiscordWebhookUrl;
+        // The webhook URL is a bearer credential, kept in the encrypted vault (not the settings
+        // blob). Shown in a plain field for editing, same as before — only its storage changed.
+        DiscordWebhookUrl = _vault.GetSecret(CredentialKeys.DiscordWebhookUrl) ?? "";
         DmEnabled = s.DiscordDmEnabled;
         DiscordUserId = s.DiscordUserId;
         NotifyApprovalNeeded = s.DiscordNotifyApprovalNeeded;
@@ -146,7 +148,6 @@ public partial class ProfileViewModel : ObservableObject
                 SoundAlerts = SoundAlerts,
                 NotifyOnMatch = NotifyOnMatch,
                 DiscordNotificationsEnabled = DiscordEnabled,
-                DiscordWebhookUrl = DiscordWebhookUrl.Trim(),
                 DiscordDmEnabled = DmEnabled,
                 DiscordUserId = DiscordUserId.Trim(),
                 DiscordNotifyApprovalNeeded = NotifyApprovalNeeded,
@@ -163,6 +164,20 @@ public partial class ProfileViewModel : ObservableObject
         catch (Exception ex)
         {
             SetBothStatus($"Save failed: {ex.Message}", isError: true);
+            return;
+        }
+
+        // The webhook URL is a bearer credential too, so it goes into the encrypted vault next to
+        // the bot token — never the plaintext settings blob. Empty input clears it.
+        try
+        {
+            var webhook = DiscordWebhookUrl.Trim();
+            if (string.IsNullOrEmpty(webhook)) _vault.RemoveSecret(CredentialKeys.DiscordWebhookUrl);
+            else _vault.SetSecret(CredentialKeys.DiscordWebhookUrl, webhook);
+        }
+        catch (Exception ex)
+        {
+            SetBothStatus($"Settings saved, but the webhook URL could not be stored: {ex.Message}", isError: true);
             return;
         }
 
@@ -304,11 +319,38 @@ public partial class ProfileViewModel : ObservableObject
             if (payload is null) throw new JsonException("Empty file.");
 
             if (payload.Scan is { } scan) await _settingsService.SaveScanSettingsAsync(scan);
-            if (payload.Safety is { } safety) await _settingsService.SaveSafetySettingsAsync(safety);
+
+            var downgradedForSafety = false;
+            if (payload.Safety is { } safety)
+            {
+                var current = _settingsService.SafetySettings;
+                // An imported file must never be a path to enabling real-money auto-buy — or to
+                // clearing an active emergency stop — without the explicit "I UNDERSTAND" flow the
+                // Safety tab enforces. Import every threshold/cap, but force the money-critical
+                // switches to a safe posture and keep an already-active emergency stop on.
+                var wouldEnableLiveAutoBuy = safety.TradeMode == TradeMode.Live || safety.PurchaseMode == PurchaseMode.AutoBuy;
+                var wouldClearEmergencyStop = current.EmergencyStop && !safety.EmergencyStop;
+                downgradedForSafety = wouldEnableLiveAutoBuy || wouldClearEmergencyStop;
+
+                await _settingsService.SaveSafetySettingsAsync(new SafetySettings
+                {
+                    TradeMode = TradeMode.Simulation,
+                    PurchaseMode = PurchaseMode.Confirmation,
+                    EmergencyStop = current.EmergencyStop || safety.EmergencyStop,
+                    MinProfitPercent = safety.MinProfitPercent,
+                    MaxPurchasePrice = safety.MaxPurchasePrice,
+                    MaxDailySpend = safety.MaxDailySpend,
+                    MinLiquidity = safety.MinLiquidity,
+                    MinHistoricalSales = safety.MinHistoricalSales,
+                });
+            }
+
             if (payload.Filter is { } filter) await _settingsService.SaveFilterCriteriaAsync(filter);
             if (payload.Presets is { } presets) await _settingsService.SaveFilterPresetsAsync(presets);
 
-            SetBothStatus("Settings imported.", isError: false);
+            SetBothStatus(downgradedForSafety
+                ? "Settings imported. Trade mode was kept on Simulation/Confirmation for safety — re-enable Live or Auto-Buy yourself in Settings → Safety."
+                : "Settings imported.", isError: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -317,9 +359,9 @@ public partial class ProfileViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Copy of the scan settings with the Discord webhook URL (a bearer credential — anyone
-    /// holding it can post to or delete the channel) and user id blanked, so a shared settings
-    /// backup keeps the "no secrets in the export" promise the UI makes.
+    /// Copy of the scan settings with the Discord user id blanked, so a shared settings backup
+    /// keeps the "no secrets in the export" promise the UI makes. The webhook URL is no longer a
+    /// field here at all — it lives only in the encrypted vault — so it can't reach an export.
     /// </summary>
     private static ScanSettings StripSecrets(ScanSettings s) => new()
     {
@@ -331,10 +373,9 @@ public partial class ProfileViewModel : ObservableObject
         DesktopNotifications = s.DesktopNotifications,
         SoundAlerts = s.SoundAlerts,
         NotifyOnMatch = s.NotifyOnMatch,
-        // Discord webhook URL and user id are blanked (both are effectively bearer identifiers);
-        // every other Discord preference is exported so an import restores the user's full setup.
+        // User id is blanked (an effectively bearer DM-target identifier); every other Discord
+        // preference is exported so an import restores the user's full setup.
         DiscordNotificationsEnabled = s.DiscordNotificationsEnabled,
-        DiscordWebhookUrl = "",
         DiscordDmEnabled = s.DiscordDmEnabled,
         DiscordUserId = "",
         DiscordNotifyApprovalNeeded = s.DiscordNotifyApprovalNeeded,

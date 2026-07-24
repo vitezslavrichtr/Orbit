@@ -32,7 +32,8 @@ namespace Orbit.App.Services;
 ///    so toggling the setting takes effect immediately.
 /// </summary>
 public sealed class DiscordNotificationService(
-    Func<ScanSettings> settingsProvider, ILogger<DiscordNotificationService> logger, ActivityLogRepository activityLog,
+    Func<ScanSettings> settingsProvider, Func<string?> webhookUrlProvider,
+    ILogger<DiscordNotificationService> logger, ActivityLogRepository activityLog,
     DiscordBotService bot)
 {
     private const string ApiBase = "https://discord.com/api/v10";
@@ -127,9 +128,10 @@ public sealed class DiscordNotificationService(
         try
         {
             var settings = settingsProvider();
-            if (!settings.DiscordNotificationsEnabled || !IsValidWebhookUrl(settings.DiscordWebhookUrl)) return;
+            var webhookUrl = webhookUrlProvider();
+            if (!settings.DiscordNotificationsEnabled || !IsValidWebhookUrl(webhookUrl)) return;
 
-            var (ok, message) = await SendWebhookAsync(settings.DiscordWebhookUrl, BuildWebhookPayload(content));
+            var (ok, message) = await SendWebhookAsync(webhookUrl!, BuildWebhookPayload(content));
             if (!ok) await ReportFailureAsync($"webhook: {message}");
         }
         catch (Exception ex)
@@ -303,7 +305,7 @@ public sealed class DiscordNotificationService(
         return payload;
     }
 
-    private static bool IsValidWebhookUrl(string url) =>
+    private static bool IsValidWebhookUrl(string? url) =>
         // Must be an actual Discord webhook, not just any https URL — otherwise a mistyped or
         // maliciously-imported URL would send item names, prices, and profit margins to an
         // arbitrary host. Matches https://discord.com|discordapp.com/api/webhooks/...

@@ -61,7 +61,6 @@ public sealed class AppSettingsServiceTests : IDisposable
             SoundAlerts = false,
             NotifyOnMatch = true,
             DiscordNotificationsEnabled = true,
-            DiscordWebhookUrl = "https://discord.com/api/webhooks/abc",
             DiscordDmEnabled = true,
             DiscordUserId = "123456789",
         };
@@ -79,7 +78,6 @@ public sealed class AppSettingsServiceTests : IDisposable
         Assert.Equal(saved.SoundAlerts, reloaded.ScanSettings.SoundAlerts);
         Assert.Equal(saved.NotifyOnMatch, reloaded.ScanSettings.NotifyOnMatch);
         Assert.Equal(saved.DiscordNotificationsEnabled, reloaded.ScanSettings.DiscordNotificationsEnabled);
-        Assert.Equal(saved.DiscordWebhookUrl, reloaded.ScanSettings.DiscordWebhookUrl);
         Assert.Equal(saved.DiscordDmEnabled, reloaded.ScanSettings.DiscordDmEnabled);
         Assert.Equal(saved.DiscordUserId, reloaded.ScanSettings.DiscordUserId);
     }

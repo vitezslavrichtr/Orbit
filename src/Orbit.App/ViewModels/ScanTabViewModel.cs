@@ -67,7 +67,6 @@ public partial class ScanTabViewModel : ObservableObject
             SoundAlerts = existing.SoundAlerts,
             NotifyOnMatch = existing.NotifyOnMatch,
             DiscordNotificationsEnabled = existing.DiscordNotificationsEnabled,
-            DiscordWebhookUrl = existing.DiscordWebhookUrl,
             DiscordDmEnabled = existing.DiscordDmEnabled,
             DiscordUserId = existing.DiscordUserId,
             DiscordNotifyApprovalNeeded = existing.DiscordNotifyApprovalNeeded,

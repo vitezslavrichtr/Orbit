@@ -122,10 +122,16 @@
 
       // Only ever hand off to a genuine CS2 inspect link (app id 730) — never an arbitrary
       // URL — so this page can't be abused as an open redirector for phishing.
+      // The grammar is STRICT and anchored end-to-end: rungame/730/<digits>/+csgo_econ_action_preview
+      // then a single whitespace/%20 and one alphanumeric token, and NOTHING after it. A loose
+      // prefix-only match would hand any trailing text straight to the OS Steam handler as extra
+      // launch parameters — the inspect link comes from untrusted marketplace data, so that would
+      // be launch-parameter injection.
       function extractValidSteamUrl(raw) {
         var decoded;
         try { decoded = decodeURIComponent(raw); } catch (e) { return null; }
-        return /^steam:\/\/rungame\/730\//i.test(decoded) ? decoded : null;
+        var pattern = /^steam:\/\/rungame\/730\/\d+\/\+csgo_econ_action_preview(?:%20|\s)[0-9A-Za-z]+$/i;
+        return pattern.test(decoded) ? decoded : null;
       }
 
       var decoded = target ? extractValidSteamUrl(target) : null;

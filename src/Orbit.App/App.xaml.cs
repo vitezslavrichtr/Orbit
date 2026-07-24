@@ -61,6 +61,7 @@ public partial class App : Application
         services.AddSingleton<Orbit.App.Services.Discord.DiscordBotService>();
         services.AddSingleton(sp => new DiscordNotificationService(
             () => sp.GetRequiredService<AppSettingsService>().ScanSettings,
+            () => sp.GetRequiredService<Orbit.Security.SecretVault>().GetSecret(Orbit.Security.CredentialKeys.DiscordWebhookUrl),
             sp.GetRequiredService<ILogger<DiscordNotificationService>>(),
             sp.GetRequiredService<ActivityLogRepository>(),
             sp.GetRequiredService<Orbit.App.Services.Discord.DiscordBotService>()));

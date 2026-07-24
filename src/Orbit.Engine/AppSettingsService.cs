@@ -60,7 +60,6 @@ public sealed class AppSettingsService(SettingsRepository settingsRepository, Ac
             SoundAlerts = existing.SoundAlerts,
             NotifyOnMatch = existing.NotifyOnMatch,
             DiscordNotificationsEnabled = existing.DiscordNotificationsEnabled,
-            DiscordWebhookUrl = existing.DiscordWebhookUrl,
             DiscordDmEnabled = existing.DiscordDmEnabled,
             DiscordUserId = existing.DiscordUserId,
             DiscordNotifyApprovalNeeded = existing.DiscordNotifyApprovalNeeded,
