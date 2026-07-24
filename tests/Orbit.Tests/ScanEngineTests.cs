@@ -70,6 +70,28 @@ public sealed class ScanEngineTests : IDisposable
                 new MarketplaceResult<IReadOnlyList<RecentSale>>.Success([]));
     }
 
+    /// <summary>An IPriceSource that can never price anything (returns a LimitationResult) and
+    /// counts how many times it is actually asked — used to prove the "unpriceable skin" negative
+    /// cache stops re-fanning-out the source for every listing/every scan.</summary>
+    private sealed class CountingUnpriceableSource : IPriceSource
+    {
+        public int Calls;
+        public Marketplace Marketplace => Marketplace.Waxpeer;
+
+        public Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
+            string skinName, SkinWear wear, bool statTrak, bool souvenir = false, string? credentialOverride = null, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult<MarketplaceResult<MarketReference>>(
+                new MarketplaceResult<MarketReference>.LimitationResult(new MarketplaceLimitation
+                {
+                    Marketplace = Marketplace.Waxpeer,
+                    Capability = "GetReferencePrice",
+                    Reason = "no key (test)",
+                }));
+        }
+    }
+
     /// <summary>A factory whose contexts always throw on creation — simulates a locked/unavailable
     /// DB so the scan loop's opening ScanStarted log fails.</summary>
     private sealed class ThrowingDbFactory : IDbContextFactory<OrbitDbContext>
@@ -401,6 +423,45 @@ public sealed class ScanEngineTests : IDisposable
         await _engine.StopAsync(); // final settle
         Assert.False(_engine.IsRunning);
     }
+
+    [Fact]
+    public async Task GetMarketMedian_UnpriceableSkin_IsNotReFannedOutPerListingPerScan()
+    {
+        // Regression: GetMarketMedianAsync used to cache only successes, so a skin no price source
+        // could price re-ran the full source fan-out for every listing of it on every scan. It now
+        // caches the negative outcome for a retry window.
+        var source = new CountingUnpriceableSource();
+        var settings = new AppSettingsService(new SettingsRepository(_dbFactory), _activityLog);
+        var gate = new PurchaseGate();
+        var executor = new PurchaseExecutor(_client, _purchases, _activityLog, settings, gate);
+        await using var engine = new ScanEngine(
+            _client, new EmptySalesHistorySource(), new IPriceSource[] { source }, settings,
+            _snapshots, _scanRuns, _purchases, _activityLog, _blacklist, _watchlist, executor, gate);
+
+        // Two listings of the SAME skin, neither with an embedded reference: nothing can price them.
+        _client.Listings.Add(BuildUnpriceableListing("u1"));
+        _client.Listings.Add(BuildUnpriceableListing("u2"));
+
+        await engine.TriggerScanOnceAsync(); // fans out once for the skin, then remembers "unpriceable"
+        await engine.TriggerScanOnceAsync(); // within the retry window -> no re-fan-out
+
+        Assert.Equal(1, source.Calls); // one fan-out total across both listings and both scans
+    }
+
+    /// <summary>Same skin as its siblings, distinct asset id, and NO embedded reference — so with a
+    /// source that can't price it, GetReferencePriceAsync returns null and the listing is skipped.</summary>
+    private static Listing BuildUnpriceableListing(string assetId) => new()
+    {
+        Id = $"listing-{assetId}",
+        Marketplace = Marketplace.CSFloat,
+        AssetId = assetId,
+        SkinName = "AWP | Asiimov",
+        Wear = SkinWear.FieldTested,
+        Float = 0.20,
+        ListedPrice = 10m,
+        Currency = "USD",
+        SeenAt = DateTimeOffset.UtcNow,
+    };
 
     [Fact]
     public async Task StartAsync_OpeningLogThrows_SurfacesErrorAndResetsIsRunning()

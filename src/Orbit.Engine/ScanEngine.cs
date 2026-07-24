@@ -33,14 +33,22 @@ public sealed class ScanEngine(
     // skin+wear+stattrak (float doesn't factor into a broad "current asking price" signal).
     private readonly ConcurrentDictionary<string, (decimal MedianPrice, int SampleSize, IReadOnlyList<string> Sources, DateTimeOffset ExpiresAt)> _marketMedianCache = new();
 
+    // Skins no configured price source could price, with the time to retry — so a skin that's thin
+    // or absent on every market isn't re-fanned-out (up to 3 real HTTP calls, each behind a 500ms
+    // rate-limit gate) for every listing of that skin on every scan. Mirrors the failure-caching
+    // GetSalesEstimateAsync already does for sales history.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _unpriceableSkinRetryAt = new();
+
     private static readonly TimeSpan SalesHistoryCacheTtl = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan MarketMedianCacheTtl = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan PriceSourceRetryDelay = TimeSpan.FromMinutes(5);
 
     private bool _fallbackNoticeLoggedThisScan;
 
-    // "listingId:price" pairs already snapshotted this session; a listing is only re-saved
-    // when its price changes. Cleared on Stop.
+    // "listingId:price" pairs already snapshotted this session; a listing is only re-saved when its
+    // price changes. Bounded (not just cleared on Stop) so a multi-day unattended run can't grow it
+    // without limit — the same cap NotificationCoordinator applies to its twin dedup set.
+    private const int MaxSnapshottedListingKeys = 20_000;
     private readonly ConcurrentDictionary<string, byte> _snapshottedListings = new();
 
     // Serializes every lifecycle transition (Start/Stop and the loop's own emergency-stop
@@ -280,6 +288,10 @@ public sealed class ScanEngine(
     private async Task RunSingleScanAsync(CancellationToken ct)
     {
         _fallbackNoticeLoggedThisScan = false;
+        // Reclaim expired price-cache entries once per scan so a multi-day run's resident set tracks
+        // recently-active skins, not every skin ever seen (an expired entry is re-fetched on access
+        // anyway, so dropping it costs nothing).
+        PruneExpiredPriceCaches();
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var listingsResult = await csFloatClient.GetActiveListingsAsync(settingsService.FilterCriteria, ct);
 
@@ -300,6 +312,12 @@ public sealed class ScanEngine(
 
         var watchEntries = await watchlistRepository.GetEnabledAsync(ct);
 
+        // Load the blacklist once per scan into an in-memory set (mirroring watchEntries above)
+        // instead of opening a fresh DbContext + querying per listing — at hundreds of listings a
+        // scan that was hundreds of context creations + connection opens collapses to one.
+        var blacklist = await blacklistRepository.GetAllAsync(ct);
+        var blacklistKeys = new HashSet<string>(blacklist.Select(b => b.SkinNameOrAssetId), StringComparer.Ordinal);
+
         int matched = 0, purchased = 0;
         var snapshots = new List<ScanSnapshotEntity>();
         var scanTime = DateTimeOffset.UtcNow;
@@ -309,7 +327,7 @@ public sealed class ScanEngine(
         {
             ct.ThrowIfCancellationRequested();
 
-            if (await blacklistRepository.IsBlacklistedAsync(listing.SkinName, listing.AssetId, ct)) continue;
+            if (blacklistKeys.Contains(listing.SkinName) || blacklistKeys.Contains(listing.AssetId)) continue;
 
             var reference = await GetReferencePriceAsync(listing, ct);
             if (reference is null) continue;
@@ -327,6 +345,11 @@ public sealed class ScanEngine(
             var snapshotKey = $"{listing.Id}:{listing.ListedPrice}";
             if (_snapshottedListings.TryAdd(snapshotKey, 0))
             {
+                // Hard-cap the dedup set so a days/weeks-long run can't grow it without bound.
+                // Wholesale clear (vs LRU) matches NotificationCoordinator's twin set — the only
+                // cost is a listing seen long ago being re-snapshotted once, which is harmless.
+                if (_snapshottedListings.Count > MaxSnapshottedListingKeys) _snapshottedListings.Clear();
+
                 snapshots.Add(new ScanSnapshotEntity
                 {
                     Marketplace = listing.Marketplace,
@@ -516,9 +539,16 @@ public sealed class ScanEngine(
         // skin+wear+stattrak but trade at wildly different prices, so they must not collide on one
         // cache entry or be asked the same (souvenir-blind) question.
         var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}|{listing.Souvenir}";
-        if (_marketMedianCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        var now = DateTimeOffset.UtcNow;
+        if (_marketMedianCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
         {
             return (cached.MedianPrice, cached.SampleSize, cached.Sources);
+        }
+        // A skin nothing could price stays unpriceable for a short retry window — don't re-fan-out
+        // the (up to 3 rate-limited HTTP) sources for every listing of it, every scan, until then.
+        if (_unpriceableSkinRetryAt.TryGetValue(cacheKey, out var retryAt) && retryAt > now)
+        {
+            return null;
         }
 
         var results = await Task.WhenAll(priceSources.Select(source =>
@@ -533,8 +563,13 @@ public sealed class ScanEngine(
 
             if (listing.EmbeddedReference is { } embedded)
             {
+                // Cache the embedded fallback (short retry TTL) so the next listing of this skin is a
+                // cache hit instead of another full source fan-out.
+                _marketMedianCache[cacheKey] = (embedded.MedianPrice, embedded.SampleSize, embedded.Sources, now + PriceSourceRetryDelay);
                 return (embedded.MedianPrice, embedded.SampleSize, embedded.Sources);
             }
+            // Nothing to serve at all — remember that for the retry window so we stop re-fanning-out.
+            _unpriceableSkinRetryAt[cacheKey] = now + PriceSourceRetryDelay;
             return null;
         }
 
@@ -542,8 +577,23 @@ public sealed class ScanEngine(
         var sampleSize = successes.Sum(r => r.SampleSize);
         var marketSources = successes.SelectMany(r => r.Sources).Distinct().ToList();
 
-        _marketMedianCache[cacheKey] = (medianPrice, sampleSize, marketSources, DateTimeOffset.UtcNow + MarketMedianCacheTtl);
+        _marketMedianCache[cacheKey] = (medianPrice, sampleSize, marketSources, now + MarketMedianCacheTtl);
         return (medianPrice, sampleSize, marketSources);
+    }
+
+    /// <summary>Drops price-cache entries whose TTL has already lapsed. Called once per scan so the
+    /// resident set tracks the recently-active skin working set rather than every skin ever seen
+    /// over a multi-day run. Removing an expired entry is behaviourally free — the next access would
+    /// re-fetch it either way.</summary>
+    private void PruneExpiredPriceCaches()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (key, value) in _salesHistoryCache)
+            if (value.ExpiresAt <= now) _salesHistoryCache.TryRemove(key, out _);
+        foreach (var (key, value) in _marketMedianCache)
+            if (value.ExpiresAt <= now) _marketMedianCache.TryRemove(key, out _);
+        foreach (var (key, value) in _unpriceableSkinRetryAt)
+            if (value <= now) _unpriceableSkinRetryAt.TryRemove(key, out _);
     }
 
     /// <summary>
