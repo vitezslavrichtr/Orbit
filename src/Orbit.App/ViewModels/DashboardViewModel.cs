@@ -21,6 +21,7 @@ public partial class DashboardViewModel : ObservableObject
     private readonly PortfolioService _portfolioService;
     private readonly StatisticsService _statisticsService;
     private readonly SecretVault _vault;
+    private readonly FxRateService _fx;
     private readonly Dispatcher _dispatcher;
 
     /// <summary>Raised when the user clicks the missing-key banner's "Add key" action — the
@@ -78,7 +79,8 @@ public partial class DashboardViewModel : ObservableObject
 
     public DashboardViewModel(ScanEngine scanEngine, AppSettingsService settingsService,
         PurchaseRepository purchaseRepository, PurchaseExecutor purchaseExecutor,
-        PortfolioService portfolioService, StatisticsService statisticsService, SecretVault vault)
+        PortfolioService portfolioService, StatisticsService statisticsService, SecretVault vault,
+        FxRateService fx)
     {
         _scanEngine = scanEngine;
         _settingsService = settingsService;
@@ -87,6 +89,7 @@ public partial class DashboardViewModel : ObservableObject
         _portfolioService = portfolioService;
         _statisticsService = statisticsService;
         _vault = vault;
+        _fx = fx;
         _dispatcher = Dispatcher.CurrentDispatcher;
 
         _scanEngine.ListingEvaluated += OnListingEvaluated;
@@ -97,6 +100,8 @@ public partial class DashboardViewModel : ObservableObject
         // Otherwise, changing the currency from Settings' own dropdown would leave this pill
         // showing the stale value until the app restarted.
         _settingsService.SettingsChanged += (_, _) => _dispatcher.BeginInvoke(() => Currency = _settingsService.ScanSettings.DisplayCurrency);
+        // Money labels are converted at render time, so new rates must re-render them.
+        _fx.RatesChanged += (_, _) => _dispatcher.BeginInvoke(() => { _ = RefreshRealizedAsync(); _ = RefreshPortfolioKpisAsync(); });
 
         Currency = _settingsService.ScanSettings.DisplayCurrency;
         EmergencyStopActive = _settingsService.SafetySettings.EmergencyStop;
@@ -128,6 +133,10 @@ public partial class DashboardViewModel : ObservableObject
         if (currency == Currency) return;
         Currency = currency;
         await _settingsService.SetDisplayCurrencyAsync(currency);
+        // Force a rate refresh for the newly chosen currency so the switch converts immediately
+        // rather than showing the USD fallback until the next hourly refresh.
+        await _fx.RefreshAsync(force: true);
+        await RefreshAsync();
     }
 
     private async Task RefreshPendingApprovalsAsync()
@@ -136,7 +145,7 @@ public partial class DashboardViewModel : ObservableObject
         _ = _dispatcher.BeginInvoke(() =>
         {
             PendingApprovals.Clear();
-            foreach (var p in pending) PendingApprovals.Add(new PendingPurchaseDisplay(p));
+            foreach (var p in pending) PendingApprovals.Add(new PendingPurchaseDisplay(p, _fx));
             OnPropertyChanged(nameof(EmptyPlaceholders));
             OnPropertyChanged(nameof(HasNoListings));
         });
@@ -208,7 +217,7 @@ public partial class DashboardViewModel : ObservableObject
 
         _dispatcher.BeginInvoke(() =>
         {
-            RecentListings.Insert(0, new ListingRowViewModel(e.Listing, e.Profit));
+            RecentListings.Insert(0, new ListingRowViewModel(e.Listing, e.Profit, _fx));
             while (RecentListings.Count > MaxVisibleListings)
             {
                 RecentListings.RemoveAt(RecentListings.Count - 1);
@@ -318,10 +327,10 @@ public partial class DashboardViewModel : ObservableObject
         {
             PeriodValue = realized;
             PeriodChangePercent = percent;
-            PeriodValueLabel = $"{realized:0.00}{CurrencySymbol(Currency)}";
+            PeriodValueLabel = _fx.MoneySuffix(realized);
             PeriodChangeLabel = $"{(percent >= 0 ? "+" : "")}{percent:0.0}%";
             TodayProfit = todayRealized;
-            TodayProfitLabel = $"{(todayRealized >= 0 ? "+" : "")}{todayRealized:0.00}{CurrencySymbol(Currency)}";
+            TodayProfitLabel = _fx.MoneySuffix(todayRealized, signed: true);
 
             SparklinePoints.Clear();
             foreach (var b in buckets) SparklinePoints.Add((double)b);
@@ -341,10 +350,10 @@ public partial class DashboardViewModel : ObservableObject
         {
             Unrealized = s.UnrealizedProfit;
             UnrealizedLabel = s.PricedHoldings > 0
-                ? $"{(s.UnrealizedProfit >= 0 ? "+" : "")}{s.UnrealizedProfit:0.00}{CurrencySymbol(Currency)}"
+                ? _fx.MoneySuffix(s.UnrealizedProfit, signed: true)
                 : "—";
             WinRateLabel = s.Wins + s.Losses == 0 ? "—" : $"{s.WinRatePercent:0.#}%";
-            CapitalUsedLabel = $"{s.CapitalDeployed:0.00}{CurrencySymbol(Currency)}";
+            CapitalUsedLabel = _fx.MoneySuffix(s.CapitalDeployed);
             OpportunitiesTodayLabel = todayStats.OpportunitiesFound.ToString("N0");
         });
     }

@@ -133,6 +133,12 @@ public partial class App : Application
         var settings = Services.GetRequiredService<AppSettingsService>();
         await settings.LoadAsync();
 
+        // Exchange rates: load the cached ones synchronously-ish (a single settings read) so money
+        // renders converted on first paint, but never block the window on the network — the fetch
+        // is fire-and-forget and every label re-renders via RatesChanged when it lands.
+        var fx = Services.GetRequiredService<FxRateService>();
+        _ = fx.InitializeAsync();
+
         // Fire-and-forget: the bot logging in (or discovering there's no token yet) must never
         // delay the window from showing. DiscordBotService.StartAsync no-ops cleanly if disabled.
         if (settings.ScanSettings.DiscordDmEnabled)

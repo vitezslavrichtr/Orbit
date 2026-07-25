@@ -79,11 +79,11 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MIN PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MIN PRICE (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MinPrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MAX PRICE (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxPrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                         </Grid>
@@ -92,7 +92,7 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MIN PROFIT ($)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MIN PROFIT (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MinProfit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -386,14 +386,14 @@
                                 <TextBox Text="{Binding MinProfitPercent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="MAX PURCHASE PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MAX PURCHASE PRICE (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxPurchasePrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                         </Grid>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MAX DAILY SPEND" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MAX DAILY SPEND (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxDailySpend, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">

@@ -10,15 +10,15 @@ using Orbit.Engine;
 namespace Orbit.App.ViewModels;
 
 /// <summary>One current holding, priced against the market, as shown in the inventory list.</summary>
-public sealed class HoldingRow(HoldingValuation valuation, string currencySymbol)
+public sealed class HoldingRow(HoldingValuation valuation, FxRateService fx)
 {
     public int Id => valuation.Holding.Id;
     public string SkinName => valuation.Holding.SkinName.ToUpperInvariant();
     public string WearLabel => PortfolioViewModel.WearShort(valuation.Holding.Wear)
         + (valuation.Holding.StatTrak ? " · ST" : valuation.Holding.Souvenir ? " · SV" : "");
     public string FloatLabel => valuation.Holding.Float is { } f ? f.ToString("0.0000", CultureInfo.InvariantCulture) : "—";
-    public string PaidLabel => $"{currencySymbol}{valuation.Holding.PurchasePrice:0.00}";
-    public string ValueLabel => valuation.CurrentValue is { } v ? $"{currencySymbol}{v:0.00}" : "—";
+    public string PaidLabel => fx.Money(valuation.Holding.PurchasePrice);
+    public string ValueLabel => valuation.CurrentValue is { } v ? fx.Money(v) : "—";
     /// <summary>The raw estimate behind <see cref="ValueLabel"/>. The sell prefill uses THIS rather
     /// than scraping the formatted label — stripping symbol characters off the label broke for every
     /// multi-character symbol (CHF, BTC, ETH, SOL, USDT), prefilling text the validator rejected.</summary>
@@ -26,23 +26,23 @@ public sealed class HoldingRow(HoldingValuation valuation, string currencySymbol
     public bool IsPriced => valuation.CurrentValue is not null;
     public decimal UnrealizedProfit => valuation.UnrealizedProfit ?? 0m;
     public string UnrealizedLabel => valuation.UnrealizedProfit is { } p
-        ? $"{(p >= 0 ? "+" : "")}{currencySymbol}{p:0.00}"
+        ? fx.Money(p, signed: true)
         : "unpriced";
     public string RoiLabel => valuation.UnrealizedRoiPercent is { } r ? $"{(r >= 0 ? "+" : "")}{r:0.#}%" : "—";
 }
 
 /// <summary>One completed round trip, as shown in the sold list.</summary>
-public sealed class SoldRow(PurchaseEntity sale, string currencySymbol)
+public sealed class SoldRow(PurchaseEntity sale, FxRateService fx)
 {
     private readonly RealizedResult _r = TradeMetrics.Realized(
         sale.PurchasePrice, sale.SalePrice ?? 0m, sale.SaleFeeRate ?? 0m,
         sale.CompletedAtUtc ?? sale.CreatedAtUtc, sale.SoldAtUtc ?? sale.CreatedAtUtc);
 
     public string SkinName => sale.SkinName.ToUpperInvariant();
-    public string PaidLabel => $"{currencySymbol}{sale.PurchasePrice:0.00}";
-    public string SoldForLabel => $"{currencySymbol}{sale.SalePrice ?? 0m:0.00}";
+    public string PaidLabel => fx.Money(sale.PurchasePrice);
+    public string SoldForLabel => fx.Money(sale.SalePrice ?? 0m);
     public decimal RealizedProfit => _r.RealizedProfit;
-    public string ProfitLabel => $"{(_r.RealizedProfit >= 0 ? "+" : "")}{currencySymbol}{_r.RealizedProfit:0.00}";
+    public string ProfitLabel => fx.Money(_r.RealizedProfit, signed: true);
     public string RoiLabel => $"{(_r.RoiPercent >= 0 ? "+" : "")}{_r.RoiPercent:0.#}%";
     public string HoldLabel => PortfolioViewModel.FormatHold(_r.HoldTime);
 }
@@ -52,6 +52,7 @@ public partial class PortfolioViewModel : ObservableObject
     private readonly PortfolioService _portfolio;
     private readonly PurchaseRepository _purchases;
     private readonly AppSettingsService _settings;
+    private readonly FxRateService _fx;
     private readonly Dispatcher _dispatcher;
 
     public ObservableCollection<HoldingRow> Holdings { get; } = [];
@@ -86,15 +87,19 @@ public partial class PortfolioViewModel : ObservableObject
 
     public bool IsSelling => SellingHoldingId is not null;
 
-    public PortfolioViewModel(PortfolioService portfolio, PurchaseRepository purchases, AppSettingsService settings)
+    public PortfolioViewModel(PortfolioService portfolio, PurchaseRepository purchases,
+        AppSettingsService settings, FxRateService fx)
     {
         _portfolio = portfolio;
         _purchases = purchases;
         _settings = settings;
+        _fx = fx;
         _dispatcher = Dispatcher.CurrentDispatcher;
 
         // Trade mode or a new purchase elsewhere changes what the portfolio should show.
         _settings.SettingsChanged += (_, _) => _dispatcher.Invoke(async () => await RefreshAsync());
+        // Fresh exchange rates change every money label on this page.
+        _fx.RatesChanged += (_, _) => _dispatcher.Invoke(async () => await RefreshAsync());
     }
 
     public Task InitializeAsync() => RefreshAsync();
@@ -113,23 +118,23 @@ public partial class PortfolioViewModel : ObservableObject
             var s = view.Summary;
 
             Holdings.Clear();
-            foreach (var h in view.Holdings) Holdings.Add(new HoldingRow(h, symbol));
+            foreach (var h in view.Holdings) Holdings.Add(new HoldingRow(h, _fx));
             SoldItems.Clear();
-            foreach (var sale in view.Sold) SoldItems.Add(new SoldRow(sale, symbol));
+            foreach (var sale in view.Sold) SoldItems.Add(new SoldRow(sale, _fx));
 
             HasHoldings = Holdings.Count > 0;
             HasSold = SoldItems.Count > 0;
 
             TotalProfit = s.TotalProfit;
-            TotalProfitLabel = Money(symbol, s.TotalProfit, signed: true);
+            TotalProfitLabel = _fx.Money(s.TotalProfit, signed: true);
             RealizedProfit = s.RealizedProfit;
-            RealizedProfitLabel = Money(symbol, s.RealizedProfit, signed: true);
+            RealizedProfitLabel = _fx.Money(s.RealizedProfit, signed: true);
             UnrealizedProfit = s.UnrealizedProfit;
-            UnrealizedProfitLabel = s.PricedHoldings > 0 ? Money(symbol, s.UnrealizedProfit, signed: true) : "—";
-            TotalInvestedLabel = Money(symbol, s.TotalInvested);
-            TotalReturnedLabel = Money(symbol, s.TotalReturned);
-            CapitalDeployedLabel = Money(symbol, s.CapitalDeployed);
-            InventoryValueLabel = s.PricedHoldings > 0 ? Money(symbol, s.CurrentInventoryValue) : "—";
+            UnrealizedProfitLabel = s.PricedHoldings > 0 ? _fx.Money(s.UnrealizedProfit, signed: true) : "—";
+            TotalInvestedLabel = _fx.Money(s.TotalInvested);
+            TotalReturnedLabel = _fx.Money(s.TotalReturned);
+            CapitalDeployedLabel = _fx.Money(s.CapitalDeployed);
+            InventoryValueLabel = s.PricedHoldings > 0 ? _fx.Money(s.CurrentInventoryValue) : "—";
             WinRateLabel = s.Wins + s.Losses == 0 ? "—" : $"{s.WinRatePercent:0.#}% ({s.Wins}/{s.Wins + s.Losses})";
             RoiLabel = s.SoldCount == 0 ? "—" : $"{(s.RealizedRoiPercent >= 0 ? "+" : "")}{s.RealizedRoiPercent:0.#}%";
             AvgHoldLabel = s.AverageHoldTime is { } avg ? FormatHold(avg) : "—";
@@ -151,10 +156,10 @@ public partial class PortfolioViewModel : ObservableObject
         // Formatted from the raw decimal, never scraped off the display label — the old
         // TrimStart('$','€','£','K','č',' ') left "CHF "/"BTC "/"ETH "/"SOL "/"USDT " in place, so the
         // prefill was text this VM's own validator then rejected.
+        // Prefilled in the DISPLAY currency (with that currency's precision) because that's the
+        // currency the user is reading and will type in; ConfirmSell converts it back to USD.
         var row = Holdings.FirstOrDefault(h => h.Id == holdingId);
-        SellPriceInput = row?.CurrentValue is { } value
-            ? value.ToString("0.00", CultureInfo.InvariantCulture)
-            : "";
+        SellPriceInput = row?.CurrentValue is { } value ? _fx.ToEditableString(value) : "";
         OnPropertyChanged(nameof(IsSelling));
     }
 
@@ -174,11 +179,15 @@ public partial class PortfolioViewModel : ObservableObject
         // Strict parse: NumberStyles.Number allowed thousands separators, so a European user typing
         // "42,50" recorded a 4250 sale — a 100x corruption of the money ledger and every realized
         // P&L figure derived from it. NumericInput rejects ambiguous input instead of guessing.
-        if (!NumericInput.TryParseAmount(SellPriceInput, out var salePrice, out var priceError))
+        if (!NumericInput.TryParseAmount(SellPriceInput, out var typedPrice, out var priceError))
         {
             SellError = priceError;
             return;
         }
+
+        // The user typed in the display currency; the ledger stores USD. Without this the sale
+        // price would be recorded as though the typed number were already dollars.
+        var salePrice = _fx.ToUsd(typedPrice);
 
         var holding = (await _purchases.GetByIdAsync(id));
         var feeRate = holding is null ? 0m : _settings.FeeSchedule.GetSellFeeRate(holding.Marketplace);

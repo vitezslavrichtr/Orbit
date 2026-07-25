@@ -16,6 +16,7 @@ public partial class StatisticsViewModel : ObservableObject
 {
     private readonly StatisticsService _statistics;
     private readonly AppSettingsService _settings;
+    private readonly FxRateService _fx;
 
     public ObservableCollection<BreakdownRow> MarketplaceBreakdown { get; } = [];
     public ObservableCollection<BreakdownRow> TopSkins { get; } = [];
@@ -34,10 +35,11 @@ public partial class StatisticsViewModel : ObservableObject
     [ObservableProperty] private bool _hasMarketplaceBreakdown;
     [ObservableProperty] private bool _hasTopSkins;
 
-    public StatisticsViewModel(StatisticsService statistics, AppSettingsService settings)
+    public StatisticsViewModel(StatisticsService statistics, AppSettingsService settings, FxRateService fx)
     {
         _statistics = statistics;
         _settings = settings;
+        _fx = fx;
     }
 
     public Task InitializeAsync() => RefreshAsync();
@@ -50,7 +52,6 @@ public partial class StatisticsViewModel : ObservableObject
         IsLoading = true;
         try
         {
-            var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
             var s = await _statistics.BuildAsync(SelectedPeriod);
 
             TotalScansLabel = s.TotalScans.ToString("N0");
@@ -60,20 +61,20 @@ public partial class StatisticsViewModel : ObservableObject
             SuccessRateLabel = s.Attempts == 0 ? "—" : $"{s.SuccessRatePercent:0.#}% ({s.Attempts} attempts)";
             AvgProfitLabel = s.OpportunitiesFound == 0
                 ? "—"
-                : $"{symbol}{s.AverageOpportunityProfit:0.00} ({s.AverageOpportunityProfitPercent:0.#}%)";
+                : $"{_fx.Money(s.AverageOpportunityProfit)} ({s.AverageOpportunityProfitPercent:0.#}%)";
             BestTradeLabel = s.BestTradeLabel is null
                 ? "—"
-                : $"{symbol}{s.BestTradeProfit:0.00} · {s.BestTradeLabel}";
+                : $"{_fx.Money(s.BestTradeProfit)} · {s.BestTradeLabel}";
             AvgScanTimeLabel = s.TotalScans == 0 ? "—" : $"{s.AverageScanMs / 1000.0:0.00}s";
 
             MarketplaceBreakdown.Clear();
             foreach (var b in s.MarketplaceBreakdown)
-                MarketplaceBreakdown.Add(new BreakdownRow(b.Label, $"{b.Count} opps", $"{symbol}{b.Value:0.00}"));
+                MarketplaceBreakdown.Add(new BreakdownRow(b.Label, $"{b.Count} opps", _fx.Money(b.Value)));
             HasMarketplaceBreakdown = MarketplaceBreakdown.Count > 0;
 
             TopSkins.Clear();
             foreach (var b in s.TopSkins)
-                TopSkins.Add(new BreakdownRow(b.Label, $"{b.Count} opps", $"{symbol}{b.Value:0.00}"));
+                TopSkins.Add(new BreakdownRow(b.Label, $"{b.Count} opps", _fx.Money(b.Value)));
             HasTopSkins = TopSkins.Count > 0;
         }
         finally

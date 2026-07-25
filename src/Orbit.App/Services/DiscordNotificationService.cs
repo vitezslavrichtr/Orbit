@@ -116,7 +116,12 @@ public sealed class DiscordNotificationService(
         return await SendDmMessageAsync(botToken, channelId, BuildWebhookPayload(content));
     }
 
-    private string CurrentCurrencySymbol() => DiscordEmbedFormatter.CurrencySymbol(settingsProvider().DisplayCurrency);
+    // Discord embeds render the marketplace-native USD amount. The desktop UI converts to the
+    // user display currency via FxRateService, but the embed formatter builds its own strings from
+    // raw USD decimals, so passing a non-USD symbol here would label dollars with the wrong unit —
+    // the exact defect FX conversion was added to remove. USD until conversion is threaded through
+    // the formatter itself.
+    private static string CurrentCurrencySymbol() => DiscordEmbedFormatter.CurrencySymbol("USD");
 
     private async Task DispatchWebhookAsync(EmbedContent content)
     {
