@@ -7,13 +7,13 @@ public sealed class WatchlistRepository(IDbContextFactory<OrbitDbContext> contex
     public async Task<List<WatchlistEntity>> GetAllAsync(CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        return await db.Watchlist.OrderByDescending(w => w.CreatedAtUtc).ToListAsync(ct);
+        return await db.Watchlist.AsNoTracking().OrderByDescending(w => w.CreatedAtUtc).ToListAsync(ct);
     }
 
     public async Task<List<WatchlistEntity>> GetEnabledAsync(CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        return await db.Watchlist.Where(w => w.Enabled).ToListAsync(ct);
+        return await db.Watchlist.AsNoTracking().Where(w => w.Enabled).ToListAsync(ct);
     }
 
     public async Task<int> AddAsync(WatchlistEntity entry, CancellationToken ct = default)

@@ -327,6 +327,21 @@ public sealed class PurchaseExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task MarkSold_ConcurrentDoubleSubmit_ExactlyOneSucceeds()
+    {
+        // The atomic UPDATE...WHERE Status IN (Filled, SimulatedFilled) must let only ONE of two
+        // racing submits flip the row, so a double-clicked "Confirm sale" can't double-record.
+        var h = await SeedFilledAsync(100m, "sell-race");
+
+        var a = _purchases.MarkSoldAsync(h.Id, 150m, 0m, DateTime.UtcNow);
+        var b = _purchases.MarkSoldAsync(h.Id, 200m, 0m, DateTime.UtcNow);
+        var results = await Task.WhenAll(a, b);
+
+        Assert.Single(results, r => r); // exactly one true
+        Assert.Single(await _purchases.GetSoldAsync(TradeMode.Live)); // one sold row, not two writes
+    }
+
+    [Fact]
     public async Task Holdings_And_Sold_RespectTradeModeFilter()
     {
         await SeedFilledAsync(100m, "live-h", TradeMode.Live);

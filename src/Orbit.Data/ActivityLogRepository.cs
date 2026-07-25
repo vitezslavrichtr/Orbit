@@ -21,6 +21,7 @@ public sealed class ActivityLogRepository(IDbContextFactory<OrbitDbContext> cont
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
         return await db.ActivityLog
+            .AsNoTracking()
             .OrderByDescending(a => a.TimestampUtc)
             .Take(count)
             .ToListAsync(ct);

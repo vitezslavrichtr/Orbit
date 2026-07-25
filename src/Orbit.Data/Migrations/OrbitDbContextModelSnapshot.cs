@@ -179,6 +179,8 @@ namespace Orbit.Data.Migrations
 
                     b.HasIndex("AssetId");
 
+                    b.HasIndex("Status", "CreatedAtUtc");
+
                     b.ToTable("Purchases");
                 });
 
