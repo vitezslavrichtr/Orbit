@@ -10,6 +10,22 @@ public partial class ScanTabViewModel : ObservableObject
 {
     private readonly AppSettingsService _settingsService;
 
+    // See SafetyTabViewModel for the rationale: don't let a background settings change reload over
+    // the user's unsaved edits.
+    private bool _loadingFromSettings;
+    private bool _hasUnsavedEdits;
+    private static readonly HashSet<string> EditableInputs = new()
+    {
+        nameof(ScanIntervalSeconds), nameof(MaxPurchasesPerScan), nameof(MaxPurchasesPerDay), nameof(DisplayCurrency),
+    };
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (!_loadingFromSettings && e.PropertyName is { } name && EditableInputs.Contains(name))
+            _hasUnsavedEdits = true;
+    }
+
     [ObservableProperty] private string _scanIntervalSeconds = "30";
     [ObservableProperty] private string _maxPurchasesPerScan = "1";
     [ObservableProperty] private string _maxPurchasesPerDay = "5";
@@ -25,18 +41,27 @@ public partial class ScanTabViewModel : ObservableObject
         LoadFromSettings();
 
         // Settings can change outside this tab (settings import, or the Profile page's own save)
-        // — reload so the form never shows stale values.
+        // — reload so the form never shows stale values, but NOT over unsaved edits.
         _settingsService.SettingsChanged += (_, _) =>
-            System.Windows.Application.Current.Dispatcher.Invoke(LoadFromSettings);
+            System.Windows.Application.Current.Dispatcher.Invoke(() => { if (!_hasUnsavedEdits) LoadFromSettings(); });
     }
 
     private void LoadFromSettings()
     {
-        var s = _settingsService.ScanSettings;
-        ScanIntervalSeconds = ((int)s.ScanInterval.TotalSeconds).ToString();
-        MaxPurchasesPerScan = s.MaxPurchasesPerScan.ToString();
-        MaxPurchasesPerDay = s.MaxPurchasesPerDay.ToString();
-        DisplayCurrency = s.DisplayCurrency;
+        _loadingFromSettings = true;
+        try
+        {
+            var s = _settingsService.ScanSettings;
+            ScanIntervalSeconds = ((int)s.ScanInterval.TotalSeconds).ToString();
+            MaxPurchasesPerScan = s.MaxPurchasesPerScan.ToString();
+            MaxPurchasesPerDay = s.MaxPurchasesPerDay.ToString();
+            DisplayCurrency = s.DisplayCurrency;
+        }
+        finally
+        {
+            _loadingFromSettings = false;
+            _hasUnsavedEdits = false;
+        }
     }
 
     [RelayCommand]
@@ -98,6 +123,7 @@ public partial class ScanTabViewModel : ObservableObject
 
         await _settingsService.SaveScanSettingsAsync(settings);
         ScanIntervalSeconds = clampedInterval.ToString(CultureInfo.InvariantCulture);
+        _hasUnsavedEdits = false;
         Ok($"Saved.{intervalNote}");
     }
 

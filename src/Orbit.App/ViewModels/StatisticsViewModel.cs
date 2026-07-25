@@ -23,6 +23,7 @@ public partial class StatisticsViewModel : ObservableObject
 
     [ObservableProperty] private StatsPeriod _selectedPeriod = StatsPeriod.Today;
     [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private string _errorMessage = "";
 
     [ObservableProperty] private string _totalScansLabel = "0";
     [ObservableProperty] private string _listingsScannedLabel = "0";
@@ -52,6 +53,7 @@ public partial class StatisticsViewModel : ObservableObject
         IsLoading = true;
         try
         {
+            ErrorMessage = "";
             var s = await _statistics.BuildAsync(SelectedPeriod);
 
             TotalScansLabel = s.TotalScans.ToString("N0");
@@ -76,6 +78,12 @@ public partial class StatisticsViewModel : ObservableObject
             foreach (var b in s.TopSkins)
                 TopSkins.Add(new BreakdownRow(b.Label, $"{b.Count} opps", _fx.Money(b.Value)));
             HasTopSkins = TopSkins.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            // Previously uncaught in a fire-and-forget refresh: the page kept showing the old
+            // period's figures under the new label with no hint anything had failed.
+            ErrorMessage = $"Couldn't load statistics: {ex.Message}";
         }
         finally
         {

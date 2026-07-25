@@ -49,6 +49,18 @@ public partial class DashboardViewModel : ObservableObject
     /// see live listings here" placeholder instead of just a wall of empty gray boxes.</summary>
     public bool HasNoListings => RecentListings.Count == 0 && PendingApprovals.Count == 0;
 
+    /// <summary>
+    /// The empty-feed message, which has to depend on whether a scan is actually running: the text
+    /// was previously a fixed "press Start below to begin scanning", so a user who HAD pressed Start
+    /// and was waiting for the first match was told to press it again.
+    /// </summary>
+    public string FeedEmptyMessage => EmergencyStopActive
+        ? "Emergency stop is active — clear it in Settings › Safety to resume scanning."
+        : IsScanning
+            ? "Scanning… no listings have matched your filters yet. Loosen them in Settings › Filters if this stays empty."
+            : "No listings yet — press Start below to begin scanning for live opportunities.";
+
+    [NotifyPropertyChangedFor(nameof(FeedEmptyMessage))]
     [ObservableProperty] private bool _isScanning;
     [ObservableProperty] private string _statusText = "Ready To Scan Markets";
     [ObservableProperty] private string _currency = "USD";
@@ -59,6 +71,7 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private string _periodChangeLabel = "+0.0%";
     [ObservableProperty] private string _sessionStatsLabel = "No scans yet this session";
     [ObservableProperty] private ChartRange _selectedRange = ChartRange.Week;
+    [NotifyPropertyChangedFor(nameof(FeedEmptyMessage))]
     [ObservableProperty] private bool _emergencyStopActive;
 
     // Real KPIs (were placeholder / expected-profit before).
@@ -154,7 +167,18 @@ public partial class DashboardViewModel : ObservableObject
     [RelayCommand]
     private async Task ApprovePendingAsync(int purchaseId)
     {
-        await _purchaseExecutor.ConfirmPendingAsync(purchaseId);
+        // Report the outcome in-app. The executor raises a reason for a blocked approval, but the
+        // only surface for it was a Windows toast — which a user can switch off — so clicking
+        // Approve on a blocked purchase looked like it did nothing at all.
+        var result = await _purchaseExecutor.ConfirmPendingAsync(purchaseId);
+        StatusText = result switch
+        {
+            null => "That approval was already handled.",
+            { Status: PurchaseStatus.PendingConfirmation } => "Approval blocked by a safety limit — see Activity Log.",
+            { Status: PurchaseStatus.Filled } => $"Bought {result.SkinName}.",
+            { Status: PurchaseStatus.SimulatedFilled } => $"Recorded {result.SkinName} as a paper trade (Simulation mode).",
+            _ => "Approval didn't complete — see Activity Log.",
+        };
         await RefreshPendingApprovalsAsync();
     }
 
@@ -240,7 +264,8 @@ public partial class DashboardViewModel : ObservableObject
 
             _sessionScans++;
             _sessionMatches += e.Matched;
-            var best = _sessionBestPercent is { } b ? $" · best +{b:0.#}%" : "";
+            // The "+" used to be hardcoded, so a negative best rendered as "best +-2.4%".
+            var best = _sessionBestPercent is { } b ? $" · best {(b >= 0 ? "+" : "")}{b:0.#}%" : "";
             SessionStatsLabel = $"{_sessionScans} scans · {_sessionMatches} matches{best}";
         });
         // Cheap DB-only refresh each cycle; the network-priced portfolio KPIs update on purchases
@@ -311,7 +336,10 @@ public partial class DashboardViewModel : ObservableObject
             .ToList();
 
         decimal realized = 0m, invested = 0m, todayRealized = 0m;
-        var todayStart = DateTime.UtcNow.Date;
+        // The user's LOCAL midnight, converted to UTC — matching StatisticsService.CutoffFor. This
+        // used to be DateTime.UtcNow.Date, so the Dashboard's "Today" and the Statistics page's
+        // "Today" disagreed by up to a day's worth of sales for anyone not on UTC.
+        var todayStart = DateTime.Today.ToUniversalTime();
         foreach (var p in inRange)
         {
             var r = TradeMetrics.Realized(p.PurchasePrice, p.SalePrice ?? 0m, p.SaleFeeRate ?? 0m,
@@ -379,10 +407,14 @@ public partial class DashboardViewModel : ObservableObject
             : since;
         var now = DateTimeOffset.UtcNow;
         var span = now - effectiveSince;
-        if (span <= TimeSpan.Zero || soldInRange.Count == 0) return Enumerable.Repeat(0m, bucketCount).ToList();
+        // Return NO points (not twelve zeros) when there's nothing to plot. Twelve zeros made the
+        // "Not enough data yet" empty state unreachable — its visibility keys off Count == 0 — so a
+        // brand-new account saw a real-looking flat line instead.
+        if (span <= TimeSpan.Zero || soldInRange.Count == 0) return [];
 
         var bucketSize = span / bucketCount;
         var buckets = new decimal[bucketCount];
+        var touched = new bool[bucketCount];
         decimal running = 0;
 
         foreach (var p in soldInRange)
@@ -393,11 +425,15 @@ public partial class DashboardViewModel : ObservableObject
                 p.CompletedAtUtc ?? p.CreatedAtUtc, p.SoldAtUtc ?? p.CreatedAtUtc);
             running += r.RealizedProfit;
             buckets[index] = running;
+            touched[index] = true;
         }
 
+        // Carry the running total forward across buckets with no sales. Keyed on "was this bucket
+        // written?" rather than "is it zero" — using zero as the sentinel mis-drew the curve whenever
+        // cumulative profit legitimately returned to exactly 0.
         for (var i = 1; i < bucketCount; i++)
         {
-            if (buckets[i] == 0) buckets[i] = buckets[i - 1];
+            if (!touched[i]) buckets[i] = buckets[i - 1];
         }
 
         return buckets.ToList();

@@ -66,6 +66,7 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
         _testAsync = testAsync;
 
         RefreshMaskedKey();
+        if (_vault.HasSecret(_secretKey)) StatusMessage = "Saved — not tested yet.";
     }
 
     partial void OnStatusChanged(CredentialStatus value) => OnPropertyChanged(nameof(StatusIconAsset));
@@ -79,7 +80,12 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        if (string.IsNullOrWhiteSpace(KeyInput)) return;
+        if (string.IsNullOrWhiteSpace(KeyInput))
+        {
+            Status = CredentialStatus.Failed;
+            StatusMessage = "Paste a key into the field first.";
+            return;
+        }
         _vault.SetSecret(_secretKey, KeyInput.Trim());
         KeyInput = "";
         Status = CredentialStatus.NotConfigured;
@@ -91,6 +97,17 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     [RelayCommand]
     private async Task RemoveAsync()
     {
+        if (!_vault.HasSecret(_secretKey))
+        {
+            StatusMessage = "Nothing saved to remove.";
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            $"Remove the saved {DisplayName} key? Orbit can't recover it — you'll need to paste it again from {DisplayName}.",
+            "Orbit — remove API key", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning);
+        if (confirm != System.Windows.MessageBoxResult.OK) return;
+
         _vault.RemoveSecret(_secretKey);
         Status = CredentialStatus.NotConfigured;
         StatusMessage = "Not configured yet.";

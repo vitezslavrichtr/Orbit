@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -58,8 +59,8 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] private bool _notifyApiError = true;
     [ObservableProperty] private bool _dailySummaryEnabled;
     [ObservableProperty] private bool _heartbeatEnabled;
-    [ObservableProperty] private int _heartbeatIntervalMinutes = 360;
-    [ObservableProperty] private int _approvalTimeoutMinutes = 15;
+    [ObservableProperty] private string _heartbeatIntervalMinutes = "360";
+    [ObservableProperty] private string _approvalTimeoutMinutes = "15";
 
     // Local (non-Discord) notifications — moved here from the Scan tab so every notification
     // control, Discord or not, lives on one page.
@@ -111,8 +112,8 @@ public partial class ProfileViewModel : ObservableObject
         NotifyApiError = s.DiscordNotifyApiError;
         DailySummaryEnabled = s.DiscordDailySummaryEnabled;
         HeartbeatEnabled = s.DiscordHeartbeatEnabled;
-        HeartbeatIntervalMinutes = s.DiscordHeartbeatIntervalMinutes;
-        ApprovalTimeoutMinutes = s.DiscordApprovalTimeoutMinutes;
+        HeartbeatIntervalMinutes = s.DiscordHeartbeatIntervalMinutes.ToString(CultureInfo.InvariantCulture);
+        ApprovalTimeoutMinutes = s.DiscordApprovalTimeoutMinutes.ToString(CultureInfo.InvariantCulture);
         DesktopNotifications = s.DesktopNotifications;
         SoundAlerts = s.SoundAlerts;
         NotifyOnMatch = s.NotifyOnMatch;
@@ -134,6 +135,26 @@ public partial class ProfileViewModel : ObservableObject
         // mirrored to BOTH status fields (top webhook card + this Direct Message card) — a page
         // this long means the click and the message can easily be in different card, so whichever
         // one is currently in view still shows it.
+        // These two were bound straight to int properties, so clearing the box produced a silent
+        // WPF validation failure: the old value was kept, nothing was flagged, and Save still
+        // reported success. They're string-backed now and validated here.
+        if (!NumericInput.TryParseCount(HeartbeatIntervalMinutes, out var heartbeatMinutes, out var hbError))
+        {
+            SetDmStatus($"Heartbeat interval: {hbError}", isError: true);
+            return;
+        }
+        if (!NumericInput.TryParseCount(ApprovalTimeoutMinutes, out var approvalMinutes, out var apError))
+        {
+            SetDmStatus($"Approval timeout: {apError}", isError: true);
+            return;
+        }
+        // Floors the bot itself enforces — state them instead of silently ignoring the typed value.
+        if (heartbeatMinutes is > 0 and < 5)
+        {
+            SetDmStatus("Heartbeat interval: the minimum is 5 minutes.", isError: true);
+            return;
+        }
+
         try
         {
             var current = _settingsService.ScanSettings;
@@ -157,8 +178,8 @@ public partial class ProfileViewModel : ObservableObject
                 DiscordNotifyApiError = NotifyApiError,
                 DiscordDailySummaryEnabled = DailySummaryEnabled,
                 DiscordHeartbeatEnabled = HeartbeatEnabled,
-                DiscordHeartbeatIntervalMinutes = HeartbeatIntervalMinutes,
-                DiscordApprovalTimeoutMinutes = ApprovalTimeoutMinutes,
+                DiscordHeartbeatIntervalMinutes = heartbeatMinutes,
+                DiscordApprovalTimeoutMinutes = approvalMinutes,
             });
         }
         catch (Exception ex)
@@ -231,13 +252,36 @@ public partial class ProfileViewModel : ObservableObject
         DmStatusIsError = isError;
     }
 
-    [RelayCommand]
-    private void RemoveBotToken()
+    /// <summary>Status for the DM/bot card only — a bot-token action shouldn't also overwrite the
+    /// webhook card's message.</summary>
+    private void SetDmStatus(string message, bool isError)
     {
+        DmStatusMessage = message;
+        DmStatusIsError = isError;
+    }
+
+    [RelayCommand]
+    private async Task RemoveBotTokenAsync()
+    {
+        if (!_vault.HasSecret(CredentialKeys.DiscordBotToken))
+        {
+            SetDmStatus("No bot token saved.", isError: true);
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            "Remove the saved Discord bot token? Orbit can't recover it — you'll need to paste it again " +
+            "from the Discord Developer Portal. DM alerts will stop working until you do.",
+            "Orbit — remove bot token", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning);
+        if (confirm != System.Windows.MessageBoxResult.OK) return;
+
         _vault.RemoveSecret(CredentialKeys.DiscordBotToken);
+        // Actually disconnect. Removing the token used to leave the gateway running on the
+        // already-loaded credential, so the status pill kept claiming "Connected" and DM alerts
+        // stayed enabled — the UI said the bot was live with no token behind it.
+        await _bot.StopAsync();
         RefreshMaskedBotToken();
-        DmStatusMessage = "Bot token removed.";
-        DmStatusIsError = false;
+        SetDmStatus("Bot token removed and the bot disconnected. DM alerts are off until you add a token.", isError: false);
     }
 
     [RelayCommand]
@@ -294,7 +338,7 @@ public partial class ProfileViewModel : ObservableObject
                 await _settingsService.GetFilterPresetsAsync());
             await File.WriteAllTextAsync(dialog.FileName,
                 JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
-            SetBothStatus("Settings exported (API keys and Discord webhook are never included).", isError: false);
+            SetBothStatus("Settings exported. API keys, the Discord webhook and your Discord user ID are excluded — re-enter the user ID after importing if you use DM alerts.", isError: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -305,6 +349,15 @@ public partial class ProfileViewModel : ObservableObject
     [RelayCommand]
     private async Task ImportSettingsAsync()
     {
+        // Importing REPLACES filters, safety thresholds and every saved preset, with no undo —
+        // it used to do that on a single click with no warning at all.
+        var confirm = System.Windows.MessageBox.Show(
+            "Importing will replace your current filters, safety thresholds and saved presets. " +
+            "This can't be undone.\n\n" +
+            "Live/Auto-Buy are always forced back to Simulation/Confirmation on import for safety.\n\nContinue?",
+            "Orbit — import settings", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning);
+        if (confirm != System.Windows.MessageBoxResult.OK) return;
+
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
             Filter = "JSON files|*.json",
@@ -349,8 +402,8 @@ public partial class ProfileViewModel : ObservableObject
             if (payload.Presets is { } presets) await _settingsService.SaveFilterPresetsAsync(presets);
 
             SetBothStatus(downgradedForSafety
-                ? "Settings imported. Trade mode was kept on Simulation/Confirmation for safety — re-enable Live or Auto-Buy yourself in Settings → Safety."
-                : "Settings imported.", isError: false);
+                ? "Settings imported. Trade mode was kept on Simulation/Confirmation for safety — re-enable Live or Auto-Buy yourself in Settings → Safety. Your Discord user ID isn't part of a backup, so re-enter it if you use DM alerts."
+                : "Settings imported. Your Discord user ID isn't part of a backup, so re-enter it if you use DM alerts.", isError: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

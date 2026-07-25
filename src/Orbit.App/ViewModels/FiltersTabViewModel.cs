@@ -111,15 +111,20 @@ public partial class FiltersTabViewModel : ObservableObject
         _watchlist = watchlist;
         _skinCatalog = skinCatalog;
         _skinCatalog.EnsureLoading();
+        // The wear/marketplace chips are user edits too, but they're child objects — a filter
+        // reload would silently reset them along with the text fields, so treat any change to them
+        // as an unsaved edit (unless we're the ones loading).
+        foreach (var w in Wears) w.PropertyChanged += OnFilterChipChanged;
+        foreach (var m in Marketplaces) m.PropertyChanged += OnFilterChipChanged;
         LoadFromSettings();
         _ = RefreshBlacklistAsync();
         _ = RefreshPresetsAsync();
         _ = RefreshWatchlistAsync();
 
         // Settings can change outside this tab (settings import) — reload the fields so the
-        // form never shows stale values.
+        // form never shows stale values, but NOT over unsaved edits.
         _settingsService.SettingsChanged += (_, _) =>
-            System.Windows.Application.Current.Dispatcher.Invoke(LoadFromSettings);
+            System.Windows.Application.Current.Dispatcher.Invoke(() => { if (!_hasUnsavedFilterEdits) LoadFromSettings(); });
     }
 
     private async Task RefreshPresetsAsync()
@@ -303,21 +308,51 @@ public partial class FiltersTabViewModel : ObservableObject
         return false;
     }
 
+    // See SafetyTabViewModel: don't let a background settings change reload over unsaved edits.
+    private bool _loadingFromSettings;
+    private bool _hasUnsavedFilterEdits;
+    private static readonly HashSet<string> EditableFilterInputs = new()
+    {
+        nameof(MinPrice), nameof(MaxPrice), nameof(MinProfit), nameof(MinProfitPercent),
+        nameof(MinLiquidity), nameof(SkinNameContains),
+    };
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (!_loadingFromSettings && e.PropertyName is { } name && EditableFilterInputs.Contains(name))
+            _hasUnsavedFilterEdits = true;
+    }
+
+    private void OnFilterChipChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!_loadingFromSettings) _hasUnsavedFilterEdits = true;
+    }
+
     private void LoadFromSettings()
     {
-        // FilterCriteria's own defaults already hold the recommended values, so whatever comes
-        // back here — default or previously saved — is genuinely what's active, no separate
-        // "nothing saved yet" case needed.
-        var f = _settingsService.FilterCriteria;
-        MinPrice = f.MinPrice?.ToString();
-        MaxPrice = f.MaxPrice?.ToString();
-        MinProfit = f.MinProfit?.ToString();
-        MinProfitPercent = f.MinProfitPercent?.ToString();
-        MinLiquidity = f.MinLiquidity?.ToString();
-        SkinNameContains = f.SkinNameContains;
+        _loadingFromSettings = true;
+        try
+        {
+            // FilterCriteria's own defaults already hold the recommended values, so whatever comes
+            // back here — default or previously saved — is genuinely what's active, no separate
+            // "nothing saved yet" case needed.
+            var f = _settingsService.FilterCriteria;
+            MinPrice = f.MinPrice?.ToString();
+            MaxPrice = f.MaxPrice?.ToString();
+            MinProfit = f.MinProfit?.ToString();
+            MinProfitPercent = f.MinProfitPercent?.ToString();
+            MinLiquidity = f.MinLiquidity?.ToString();
+            SkinNameContains = f.SkinNameContains;
 
-        foreach (var w in Wears) w.IsSelected = f.Wears?.Contains(w.Wear) ?? false;
-        foreach (var m in Marketplaces) m.IsSelected = f.Marketplaces?.Contains(m.Marketplace) ?? (m.Marketplace == Marketplace.CSFloat);
+            foreach (var w in Wears) w.IsSelected = f.Wears?.Contains(w.Wear) ?? false;
+            foreach (var m in Marketplaces) m.IsSelected = f.Marketplaces?.Contains(m.Marketplace) ?? (m.Marketplace == Marketplace.CSFloat);
+        }
+        finally
+        {
+            _loadingFromSettings = false;
+            _hasUnsavedFilterEdits = false;
+        }
     }
 
     /// <summary>Testing-friendly starting point: $1–$100 items at ≥5% profit on CSFloat,
@@ -385,6 +420,7 @@ public partial class FiltersTabViewModel : ObservableObject
             return;
         }
         await _settingsService.SaveFilterCriteriaAsync(criteria);
+        _hasUnsavedFilterEdits = false;
         Ok("Saved.");
     }
 

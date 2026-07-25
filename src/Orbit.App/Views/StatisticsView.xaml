@@ -14,16 +14,19 @@
                 <TextBlock Text="Statistics" FontSize="24" FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
                            Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <ToggleButton Content="Today" Style="{StaticResource ChipToggleStyle}"
+                    <RadioButton GroupName="StatsPeriods" Content="Today" Style="{StaticResource ChipToggleStyle}"
                                   IsChecked="{Binding SelectedPeriod, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Today}" />
-                    <ToggleButton Content="This week" Style="{StaticResource ChipToggleStyle}"
+                    <RadioButton GroupName="StatsPeriods" Content="Last 7 days" Style="{StaticResource ChipToggleStyle}"
                                   IsChecked="{Binding SelectedPeriod, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Week}" />
-                    <ToggleButton Content="This month" Style="{StaticResource ChipToggleStyle}"
+                    <RadioButton GroupName="StatsPeriods" Content="Last 30 days" Style="{StaticResource ChipToggleStyle}"
                                   IsChecked="{Binding SelectedPeriod, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Month}" />
-                    <ToggleButton Content="All time" Style="{StaticResource ChipToggleStyle}"
+                    <RadioButton GroupName="StatsPeriods" Content="All time" Style="{StaticResource ChipToggleStyle}"
                                   IsChecked="{Binding SelectedPeriod, Converter={StaticResource EnumEqualityConverter}, ConverterParameter=Lifetime}" />
                 </StackPanel>
             </Grid>
+
+            <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerRedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                       Visibility="{Binding ErrorMessage, Converter={StaticResource EmptyToCollapsedConverter}}" />
 
             <!-- KPI tiles -->
             <WrapPanel Margin="0,0,0,6">

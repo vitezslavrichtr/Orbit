@@ -138,12 +138,24 @@
                                 </StackPanel>
                             </Border>
 
-                            <Button Grid.Row="2" Style="{StaticResource KillSwitchButtonStyle}" HorizontalAlignment="Center"
-                                    ToolTip="Emergency Stop — immediate shutdown"
-                                    AutomationProperties.Name="Emergency Stop"
-                                    Command="{Binding Dashboard.EmergencyStopCommand}">
-                                <svgc:SvgViewbox Source="/Assets/Icons/turnoff.svg" Width="23" Height="23" />
-                            </Button>
+                            <!-- "immediate shutdown" read as "quit Orbit". It halts scanning and blocks
+                                 every purchase; the app stays open. Deliberately NOT behind a
+                                 confirmation — a kill switch must act on the first click. -->
+                            <StackPanel Grid.Row="2" HorizontalAlignment="Center">
+                                <Button Style="{StaticResource KillSwitchButtonStyle}" HorizontalAlignment="Center"
+                                        ToolTip="Emergency Stop — halt scanning and block all purchases. Orbit stays open; clear it in Settings › Safety."
+                                        AutomationProperties.Name="Emergency Stop"
+                                        Command="{Binding Dashboard.EmergencyStopCommand}">
+                                    <svgc:SvgViewbox Source="/Assets/Icons/turnoff.svg" Width="23" Height="23" />
+                                </Button>
+                                <!-- Latched indicator: emergency stop persists in settings, but the rail
+                                     gave no sign of it, so from any page other than the Dashboard the
+                                     app looked idle rather than halted. -->
+                                <TextBlock Text="STOPPED" FontSize="9" HorizontalAlignment="Center" Margin="0,4,0,0"
+                                           FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                           Foreground="{StaticResource DangerRedBrush}"
+                                           Visibility="{Binding Dashboard.EmergencyStopActive, Converter={StaticResource BoolToVisibilityConverter}}" />
+                            </StackPanel>
                         </Grid>
 
                         <!-- Content host: swaps in place instead of opening new windows -->

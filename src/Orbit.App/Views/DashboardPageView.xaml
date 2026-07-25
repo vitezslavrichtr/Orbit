@@ -57,7 +57,7 @@
                             <Border Style="{StaticResource LabelDividerStyle}" Visibility="{Binding StatTrakLabel, Converter={StaticResource EmptyToCollapsedConverter}}" />
                             <TextBlock Text="{Binding StatTrakLabel}" FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding SkinName}" FontSize="17.04" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                        <TextBlock Text="{Binding SkinName}" FontSize="17.04" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Left" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding SkinName}" />
                         <TextBlock Text="{Binding ScanTimeLabel}" FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Left" Margin="0,3,0,0" />
                     </StackPanel>
 
@@ -127,7 +127,7 @@
                             </TextBlock>
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="No listings yet — press Start below to begin scanning for live opportunities."
+                    <TextBlock Text="{Binding FeedEmptyMessage}"
                                Style="{StaticResource EmptyStateTextStyle}" MaxWidth="320"
                                Visibility="{Binding HasNoListings, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <ItemsControl ItemsSource="{Binding PendingApprovals}">
@@ -260,7 +260,7 @@
                     </StackPanel>
 
                     <StackPanel Grid.Row="1" Margin="0,10,0,0">
-                        <TextBlock Text="{Binding PeriodValueLabel}" FontSize="{StaticResource FontSizeDisplay}" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding PeriodValueLabel}" FontSize="{StaticResource FontSizeDisplay}" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding PeriodValueLabel}" />
                         <TextBlock Text="{Binding PeriodChangeLabel}" FontSize="20" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
                                    Foreground="{Binding PeriodChangePercent, Converter={StaticResource SignToBrushConverter}}" HorizontalAlignment="Right" />
                     </StackPanel>
@@ -270,7 +270,10 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <controls:SparklineChart Grid.Row="0" Points="{Binding SparklinePoints}" LineBrush="{StaticResource SuccessGreenBrush}" Margin="0,14,0,10" />
+                        <!-- Coloured by the period's actual sign (green/red/muted) instead of always
+                             green, so a losing period no longer draws a green gain under a red % -->
+                        <controls:SparklineChart Grid.Row="0" Points="{Binding SparklinePoints}"
+                                                 LineBrush="{Binding PeriodValue, Converter={StaticResource SignToBrushConverter}}" Margin="0,14,0,10" />
                         <TextBlock Grid.Row="0" Text="Not enough data yet — check back after a few scans." Style="{StaticResource EmptyStateTextStyle}"
                                    VerticalAlignment="Center" MaxWidth="200"
                                    Visibility="{Binding SparklinePoints.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
@@ -278,19 +281,19 @@
                             <!-- Real KPIs (were placeholder / expected-profit before) -->
                             <UniformGrid Columns="2" Rows="2">
                                 <TextBlock HorizontalAlignment="Left" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Today " /><Run Text="{Binding TodayProfitLabel, Mode=OneWay}" Foreground="{Binding TodayProfit, Converter={StaticResource SignToBrushConverter}}" />
                                 </TextBlock>
                                 <TextBlock HorizontalAlignment="Right" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Unreal. " /><Run Text="{Binding UnrealizedLabel, Mode=OneWay}" Foreground="{Binding Unrealized, Converter={StaticResource SignToBrushConverter}}" />
                                 </TextBlock>
                                 <TextBlock HorizontalAlignment="Left" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Win " /><Run Text="{Binding WinRateLabel, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
                                 </TextBlock>
                                 <TextBlock HorizontalAlignment="Right" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Capital " /><Run Text="{Binding CapitalUsedLabel, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
                                 </TextBlock>
                             </UniformGrid>

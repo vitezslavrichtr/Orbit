@@ -184,6 +184,9 @@
                            FontSize="{StaticResource FontSizeBody}" Foreground="{StaticResource TextMutedBrush}" />
             </Border>
 
+            <TextBlock Text="{Binding SoldTruncatedNote}" Foreground="{StaticResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Visibility="{Binding SoldTruncatedNote, Converter={StaticResource EmptyToCollapsedConverter}}" />
+
             <ItemsControl ItemsSource="{Binding SoldItems}" Margin="0,0,0,20"
                           Visibility="{Binding HasSold, Converter={StaticResource BoolToVisibilityConverter}}">
                 <ItemsControl.ItemTemplate>

@@ -73,9 +73,13 @@ public sealed class SparklineChart : FrameworkElement
         }
         fillGeometry.Freeze();
 
+        // Derived from LineBrush rather than hardcoded green: the fill used to be a fixed
+        // #1EEF24 gradient, so a LOSING period rendered as a green gain directly under a red
+        // headline percentage — the chart contradicted the number above it.
+        var accent = LineBrush is SolidColorBrush solid ? solid.Color : Colors.LimeGreen;
         var fillBrush = new LinearGradientBrush(
-            Color.FromArgb(140, 30, 239, 36),
-            Color.FromArgb(0, 30, 239, 36),
+            Color.FromArgb(140, accent.R, accent.G, accent.B),
+            Color.FromArgb(0, accent.R, accent.G, accent.B),
             new Point(0, 0), new Point(0, 1));
         dc.DrawGeometry(fillBrush, null, fillGeometry);
 

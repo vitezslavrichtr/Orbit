@@ -9,6 +9,25 @@ public partial class SafetyTabViewModel : ObservableObject
 {
     private readonly AppSettingsService _settingsService;
 
+    // Dirty-tracking: a background settings change (another tab's save, an import, an emergency stop
+    // from the Dashboard) used to reload this form unconditionally, silently discarding whatever the
+    // user was in the middle of typing into a money-critical field. We now skip that reload while the
+    // form has unsaved edits.
+    private bool _loadingFromSettings;
+    private bool _hasUnsavedEdits;
+    private static readonly HashSet<string> EditableInputs = new()
+    {
+        nameof(MinProfitPercent), nameof(MaxPurchasePrice), nameof(MaxDailySpend),
+        nameof(MinLiquidity), nameof(MinHistoricalSales), nameof(IsLiveMode), nameof(IsAutoBuyMode),
+    };
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (!_loadingFromSettings && e.PropertyName is { } name && EditableInputs.Contains(name))
+            _hasUnsavedEdits = true;
+    }
+
     private const string LiveConfirmationPhrase = "I UNDERSTAND";
 
     // Pending (what the toggles show) vs persisted (what the engine will actually do). These used to
@@ -45,13 +64,16 @@ public partial class SafetyTabViewModel : ObservableObject
         LoadFromSettings();
 
         // Settings can change outside this tab (settings import, emergency stop from the
-        // dashboard) — reload so the form never shows stale values.
+        // dashboard) — reload so the form never shows stale values, but NOT over unsaved edits.
         _settingsService.SettingsChanged += (_, _) =>
-            System.Windows.Application.Current.Dispatcher.Invoke(LoadFromSettings);
+            System.Windows.Application.Current.Dispatcher.Invoke(() => { if (!_hasUnsavedEdits) LoadFromSettings(); });
     }
 
     private void LoadFromSettings()
     {
+        _loadingFromSettings = true;
+        try
+        {
         var s = _settingsService.SafetySettings;
         IsLiveMode = s.TradeMode == TradeMode.Live;
         IsAutoBuyMode = s.PurchaseMode == PurchaseMode.AutoBuy;
@@ -63,6 +85,12 @@ public partial class SafetyTabViewModel : ObservableObject
         MaxDailySpend = s.MaxDailySpend?.ToString();
         MinLiquidity = s.MinLiquidity.ToString();
         MinHistoricalSales = s.MinHistoricalSales.ToString();
+        }
+        finally
+        {
+            _loadingFromSettings = false;
+            _hasUnsavedEdits = false;
+        }
     }
 
     [RelayCommand]
@@ -159,6 +187,7 @@ public partial class SafetyTabViewModel : ObservableObject
         // the "unsaved" hint would linger after a successful Save.
         IsLivePersisted = settings.TradeMode == TradeMode.Live;
         IsAutoBuyPersisted = settings.PurchaseMode == PurchaseMode.AutoBuy;
+        _hasUnsavedEdits = false; // form now matches persisted state
         Ok("Saved.");
     }
 

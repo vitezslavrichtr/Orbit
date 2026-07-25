@@ -55,6 +55,10 @@ public partial class PortfolioViewModel : ObservableObject
     private readonly FxRateService _fx;
     private readonly Dispatcher _dispatcher;
 
+    /// <summary>Upper bound on rendered sold rows — the list itself is unbounded and the view isn't
+    /// virtualized, so this is what keeps navigating to Portfolio cheap after months of trading.</summary>
+    private const int MaxSoldRowsShown = 200;
+
     public ObservableCollection<HoldingRow> Holdings { get; } = [];
     public ObservableCollection<SoldRow> SoldItems { get; } = [];
 
@@ -79,6 +83,7 @@ public partial class PortfolioViewModel : ObservableObject
     [ObservableProperty] private string _roiLabel = "—";
     [ObservableProperty] private string _holdingsCountLabel = "0";
     [ObservableProperty] private string _soldCountLabel = "0";
+    [ObservableProperty] private string _soldTruncatedNote = "";
 
     // Inline "mark sold" editor.
     [ObservableProperty] private int? _sellingHoldingId;
@@ -112,15 +117,22 @@ public partial class PortfolioViewModel : ObservableObject
         {
             var mode = _settings.SafetySettings.TradeMode;
             ModeLabel = mode == TradeMode.Live ? "Live" : "Simulation (paper)";
-            var symbol = DiscordEmbedFormatter.CurrencySymbol(_settings.ScanSettings.DisplayCurrency);
 
             var view = await _portfolio.BuildAsync(mode);
             var s = view.Summary;
 
             Holdings.Clear();
             foreach (var h in view.Holdings) Holdings.Add(new HoldingRow(h, _fx));
+            // Cap the RENDERED rows only. The sold list is unbounded (it grows for the lifetime of
+            // the account) and this is a non-virtualizing ItemsControl, so every row became a full
+            // card visual on navigation — thousands of them after months of trading. The aggregates
+            // above still come from PortfolioService's COMPLETE list, so capping the view can't
+            // distort realized P&L; the true count stays in SoldCountLabel.
             SoldItems.Clear();
-            foreach (var sale in view.Sold) SoldItems.Add(new SoldRow(sale, _fx));
+            foreach (var sale in view.Sold.Take(MaxSoldRowsShown)) SoldItems.Add(new SoldRow(sale, _fx));
+            SoldTruncatedNote = view.Sold.Count > MaxSoldRowsShown
+                ? $"Showing the {MaxSoldRowsShown} most recent of {view.Sold.Count} sales. Totals above cover all of them."
+                : "";
 
             HasHoldings = Holdings.Count > 0;
             HasSold = SoldItems.Count > 0;
