@@ -49,4 +49,47 @@ public class MarketplacePriceUnitTests
         Assert.Equal(38.00m, reference.Value.MedianPrice);
         Assert.Equal(35.00m, reference.Value.RecentSalePrice);
     }
+
+    [Fact]
+    public async Task CsMarketApi_Prices_AreWholeDollarsNotCents()
+    {
+        // CSMarketAPI returns plain decimal dollars: 38.00 => $38.00 (no /100 scaling).
+        var http = Client("https://api.csmarketapi.com/",
+            """{"listings":[{"market":"skinport","median_price":38.00,"min_price":35.00,"listings":9}]}""");
+        var client = new CsMarketApiClient(http, () => "key", NullLogger<CsMarketApiClient>.Instance);
+
+        var result = await client.GetReferencePriceAsync("AK-47 | Redline", SkinWear.FieldTested, statTrak: false);
+
+        var reference = Assert.IsType<MarketplaceResult<MarketReference>.Success>(result);
+        Assert.Equal(38.00m, reference.Value.MedianPrice);
+        Assert.Equal(35.00m, reference.Value.RecentSalePrice);
+    }
+
+    [Fact]
+    public async Task CsMarketApi_MultipleMarkets_TakesTheLowestMedian_ConservativeResaleEstimate()
+    {
+        // Aggregates across markets by taking the LOWEST median/min — a bug that took the max would
+        // inflate the resale estimate and fabricate profit. 40 vs 38 => must use 38.
+        var http = Client("https://api.csmarketapi.com/",
+            """{"listings":[{"market":"skinport","median_price":40.00,"min_price":37.00,"listings":3},{"market":"csfloat","median_price":38.00,"min_price":34.00,"listings":5}]}""");
+        var client = new CsMarketApiClient(http, () => "key", NullLogger<CsMarketApiClient>.Instance);
+
+        var result = await client.GetReferencePriceAsync("AK-47 | Redline", SkinWear.FieldTested, statTrak: false);
+
+        var reference = Assert.IsType<MarketplaceResult<MarketReference>.Success>(result);
+        Assert.Equal(38.00m, reference.Value.MedianPrice);   // lowest median
+        Assert.Equal(34.00m, reference.Value.RecentSalePrice); // lowest min
+        Assert.Equal(8, reference.Value.SampleSize);           // listing counts summed
+    }
+
+    [Fact]
+    public async Task CsMarketApi_NoPricingData_IsAGracefulLimitationNotAWrongPrice()
+    {
+        var http = Client("https://api.csmarketapi.com/", """{"listings":[]}""");
+        var client = new CsMarketApiClient(http, () => "key", NullLogger<CsMarketApiClient>.Instance);
+
+        var result = await client.GetReferencePriceAsync("AK-47 | Redline", SkinWear.FieldTested, statTrak: false);
+
+        Assert.IsType<MarketplaceResult<MarketReference>.LimitationResult>(result);
+    }
 }
