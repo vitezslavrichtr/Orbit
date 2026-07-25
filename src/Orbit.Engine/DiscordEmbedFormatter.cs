@@ -74,7 +74,10 @@ public static class DiscordEmbedFormatter
             : purchase.StickersCsv.Split(", ", StringSplitOptions.RemoveEmptyEntries);
         AppendItemDetailFields(fields, purchase.Float, purchase.PaintSeed, stickers);
 
-        if (reason is not null) fields.Add(new EmbedField("⚠️ Reason", reason, false));
+        // Truncated: Discord rejects any embed with a field value over 1024 chars (EmbedBuilder
+        // throws, the raw-JSON webhook gets a 400) — and a marketplace/exception reason can run
+        // long. An over-long reason would take the WHOLE failure notification down with it.
+        if (reason is not null) fields.Add(new EmbedField("⚠️ Reason", Truncate(reason, 1000), false));
 
         return new EmbedContent(TitleWithEmoji(title, PurchaseTitleEmoji(color)), color, purchase.SkinName, fields,
             purchase.IconUrl, ListingUrl(purchase.Marketplace, purchase.ListingId), DateTimeOffset.UtcNow, purchase.InspectUrl);
@@ -111,7 +114,14 @@ public static class DiscordEmbedFormatter
             new("📊 Avg Profit", FormatPercent(today.AverageOpportunityProfitPercent), true),
         };
         if (today.BestTradeLabel is { } label)
-            fields.Add(new EmbedField("🏆 Best Trade", string.Create(CultureInfo.InvariantCulture, $"{label} ({currencySymbol}{today.BestTradeProfit:0.00})"), false));
+        {
+            // A best OPPORTUNITY seen (nothing sold yet) must not be presented as a completed trade —
+            // same honesty fix as the Statistics page. Only the realized case keeps the "Best Trade" label.
+            var value = string.Create(CultureInfo.InvariantCulture, $"{label} ({currencySymbol}{today.BestTradeProfit:0.00})");
+            fields.Add(today.BestTradeIsRealized
+                ? new EmbedField("🏆 Best Trade", value, false)
+                : new EmbedField("🏆 Best Opportunity", $"{value} — not sold", false));
+        }
 
         return new EmbedContent(TitleWithEmoji("Daily Summary", "📊"), ColorBlue, null, fields, null, null, DateTimeOffset.UtcNow);
     }

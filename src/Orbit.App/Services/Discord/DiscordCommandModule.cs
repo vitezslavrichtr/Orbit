@@ -26,6 +26,22 @@ public sealed class DiscordCommandModule(
 {
     private bool IsAuthorized => Context.User.Id.ToString() == settings.ScanSettings.DiscordUserId;
 
+    /// <summary>
+    /// Defence-in-depth for the button handlers. Orbit only ever sends these buttons on the private
+    /// 1:1 DM to the configured user, so in normal use the clicker IS that user and this always
+    /// passes. But the Approve / Buy Now / Retry paths spend real money, and the class's original
+    /// design simply ASSUMED that delivery invariant rather than checking it — so a misconfiguration
+    /// (or any future change that ever posts these buttons somewhere less private) could let another
+    /// account trigger a purchase. Verifying the clicker's id closes that gap for a cost of nothing.
+    /// Returns true (and rejects the interaction) when the clicker isn't the configured user.
+    /// </summary>
+    private async Task<bool> RejectUnauthorizedClickAsync()
+    {
+        if (IsAuthorized) return false;
+        await RespondAsync("This action is for the configured Orbit user only.", ephemeral: true);
+        return true;
+    }
+
     [SlashCommand("status", "Show Orbit's current scanning status")]
     public async Task StatusAsync()
     {
@@ -120,6 +136,8 @@ public sealed class DiscordCommandModule(
 
     private async Task HandleApprovalButtonAsync(string purchaseIdRaw, bool approve)
     {
+        if (await RejectUnauthorizedClickAsync()) return;
+
         // Defer immediately: ConfirmPendingAsync can make a real HTTP purchase call, which can
         // easily exceed Discord's 3-second initial-response window. ModifyOriginalResponseAsync
         // below performs the actual edit once we know the outcome.
@@ -176,6 +194,8 @@ public sealed class DiscordCommandModule(
     [ComponentInteraction("orbit_buynow:*")]
     public async Task BuyNowButtonAsync(string token)
     {
+        if (await RejectUnauthorizedClickAsync()) return;
+
         // Deferred immediately: TryPurchaseCandidateAsync can make a real HTTP purchase call,
         // which can easily exceed Discord's 3-second initial-response window.
         await Context.Interaction.DeferAsync();
@@ -199,6 +219,8 @@ public sealed class DiscordCommandModule(
     [ComponentInteraction("orbit_retry:*")]
     public async Task RetryButtonAsync(string token)
     {
+        if (await RejectUnauthorizedClickAsync()) return;
+
         await Context.Interaction.DeferAsync();
 
         if (!bot.TryTakePendingOpportunity(token, out var opportunity) || !MessageMatches(opportunity))
@@ -220,6 +242,8 @@ public sealed class DiscordCommandModule(
     [ComponentInteraction("orbit_dismiss:*")]
     public async Task DismissButtonAsync(string token)
     {
+        if (await RejectUnauthorizedClickAsync()) return;
+
         await Context.Interaction.DeferAsync();
 
         if (bot.TryTakePendingOpportunity(token, out var opportunity) && MessageMatches(opportunity))

@@ -107,6 +107,12 @@ public sealed class DiscordBotService : IAsyncDisposable
         // subscription, that case was a pure black box — Discord just shows the user "The
         // application did not respond" with zero trace of why anywhere in Orbit.
         _interactions.SlashCommandExecuted += OnSlashCommandExecutedAsync;
+        // Same reasoning as the slash-command handler above, but for BUTTONS — and this one matters
+        // more, because the button handlers include the real-money Buy Now / Approve paths. A throw
+        // inside one of those (after DeferAsync) is caught internally by Discord.Net.Interactions and
+        // reported ONLY through this event; without it, a failed purchase-confirmation click would be
+        // a complete black box (Discord shows the user a spinner that never resolves, nothing logged).
+        _interactions.ComponentCommandExecuted += OnComponentCommandExecutedAsync;
     }
 
     /// <summary>No-ops if no bot token is configured yet — the bot is entirely optional, and a
@@ -555,11 +561,19 @@ public sealed class DiscordBotService : IAsyncDisposable
         catch (Exception ex) { _logger.LogWarning(ex, "Failed to write an activity-log entry"); }
     }
 
+    private bool _slashCommandsRegistered;
+
     private async Task OnReadyAsync()
     {
+        // Ready fires again after every full gateway reconnect, but GLOBAL commands persist on
+        // Discord's side once registered — re-POSTing them on every reconnect is a wasted (and
+        // rate-limited) call. Register once per process; the flag is only set on success, so a
+        // failed first attempt still retries on the next Ready.
+        if (_slashCommandsRegistered) return;
         try
         {
             var commands = await _interactions.RegisterCommandsGloballyAsync();
+            _slashCommandsRegistered = true;
             _logger.LogInformation("Discord slash commands registered.");
             // The ILogger calls above only reach a Debug-output listener — invisible in the
             // published build with no attached debugger. This is the only place a registration
@@ -613,6 +627,15 @@ public sealed class DiscordBotService : IAsyncDisposable
         _logger.LogWarning("Discord slash command /{Command} failed: {Error} — {Reason}", command.Name, result.Error, result.ErrorReason);
         await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
             $"Discord slash command /{command.Name} failed ({result.Error}): {result.ErrorReason}");
+    }
+
+    private async Task OnComponentCommandExecutedAsync(ComponentCommandInfo command, IInteractionContext context, IResult result)
+    {
+        if (result.IsSuccess) return;
+
+        _logger.LogWarning("Discord button '{Command}' failed: {Error} — {Reason}", command.Name, result.Error, result.ErrorReason);
+        await _activityLog.LogAsync(ActivityEventType.NotificationDeliveryFailed,
+            $"Discord button interaction '{command.Name}' failed ({result.Error}): {result.ErrorReason}");
     }
 
     private Task OnClientLogAsync(LogMessage message)

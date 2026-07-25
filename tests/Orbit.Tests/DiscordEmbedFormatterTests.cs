@@ -185,6 +185,19 @@ public class DiscordEmbedFormatterTests
     }
 
     [Fact]
+    public void ForPurchase_VeryLongReason_IsTruncatedUnderDiscordsFieldLimit()
+    {
+        // Discord rejects an embed with any field value over 1024 chars — an over-long marketplace
+        // or exception reason would take the whole failure notification down with it.
+        var content = DiscordEmbedFormatter.ForPurchase(
+            "Purchase Failed", DiscordEmbedFormatter.ColorRed, BuildPurchase(), "$", reason: new string('x', 3000));
+
+        var reasonField = content.Fields.Single(f => f.Name == "⚠️ Reason");
+        Assert.True(reasonField.Value.Length <= 1024, $"Reason field was {reasonField.Value.Length} chars");
+        Assert.EndsWith("…", reasonField.Value);
+    }
+
+    [Fact]
     public void ForApiError_TruncatesVeryLongMessages()
     {
         var content = DiscordEmbedFormatter.ForApiError(new string('x', 2000));
@@ -248,6 +261,24 @@ public class DiscordEmbedFormatterTests
         var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
 
         Assert.DoesNotContain(content.Fields, f => f.Name == "🏆 Best Trade");
+    }
+
+    [Fact]
+    public void ForDailySummary_BestIsUnrealizedOpportunity_LabelsItAsOpportunityNotTrade()
+    {
+        // Nothing sold yet: the "best" is a scan-time opportunity, and it must NOT be presented as a
+        // completed trade (same honesty fix as the Statistics page's Best Trade tile).
+        var summary = new StatisticsSummary(
+            StatsPeriod.Today, TotalScans: 5, ListingsScanned: 200, OpportunitiesFound: 4, AverageScanMs: 100,
+            Purchases: 0, Attempts: 0, SuccessRatePercent: 0m, AverageOpportunityProfit: 3m, AverageOpportunityProfitPercent: 12m,
+            BestTradeProfit: 20m, BestTradeLabel: "AWP | Asiimov", BestTradeIsRealized: false,
+            MarketplaceBreakdown: [], TopSkins: []);
+
+        var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
+
+        Assert.DoesNotContain(content.Fields, f => f.Name == "🏆 Best Trade");
+        var field = content.Fields.Single(f => f.Name == "🏆 Best Opportunity");
+        Assert.Contains("not sold", field.Value);
     }
 
     [Theory]
