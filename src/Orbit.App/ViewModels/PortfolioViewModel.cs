@@ -84,9 +84,11 @@ public partial class PortfolioViewModel : ObservableObject
     [ObservableProperty] private string _holdingsCountLabel = "0";
     [ObservableProperty] private string _soldCountLabel = "0";
     [ObservableProperty] private string _soldTruncatedNote = "";
+    [ObservableProperty] private string _unpricedHoldingsNote = "";
 
     // Inline "mark sold" editor.
     [ObservableProperty] private int? _sellingHoldingId;
+    [ObservableProperty] private string _sellingSkinName = "";
     [ObservableProperty] private string _sellPriceInput = "";
     [ObservableProperty] private string _sellError = "";
 
@@ -152,6 +154,13 @@ public partial class PortfolioViewModel : ObservableObject
             AvgHoldLabel = s.AverageHoldTime is { } avg ? FormatHold(avg) : "—";
             HoldingsCountLabel = s.HoldingsCount.ToString();
             SoldCountLabel = s.SoldCount.ToString();
+
+            // Unpriced holdings contribute 0 to Total Profit / Inventory Value / Unrealized, which
+            // silently understated them. Disclose the exclusion so the totals aren't read as final.
+            var unpriced = s.HoldingsCount - s.PricedHoldings;
+            UnpricedHoldingsNote = unpriced > 0
+                ? $"{unpriced} of {s.HoldingsCount} holdings couldn't be priced (no recent sales) — they're excluded from Inventory Value and Unrealized/Total Profit."
+                : "";
         }
         finally
         {
@@ -171,6 +180,7 @@ public partial class PortfolioViewModel : ObservableObject
         // Prefilled in the DISPLAY currency (with that currency's precision) because that's the
         // currency the user is reading and will type in; ConfirmSell converts it back to USD.
         var row = Holdings.FirstOrDefault(h => h.Id == holdingId);
+        SellingSkinName = row?.SkinName ?? "";
         SellPriceInput = row?.CurrentValue is { } value ? _fx.ToEditableString(value) : "";
         OnPropertyChanged(nameof(IsSelling));
     }

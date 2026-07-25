@@ -31,7 +31,7 @@
         window bounds — the visible content below is exactly 981x645 (the Figma frame size),
         with the window itself 24px larger in each dimension to fit the shadow margin.
     -->
-    <Grid Margin="12">
+    <Grid x:Name="RootScale" Margin="12">
         <Border Background="{StaticResource AppBackgroundBrush}" CornerRadius="8">
             <Border.Effect>
                 <DropShadowEffect Color="Black" Opacity="0.5" BlurRadius="24" ShadowDepth="0" />

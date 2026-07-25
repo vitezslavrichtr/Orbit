@@ -230,7 +230,7 @@ public class DiscordEmbedFormatterTests
         var summary = new StatisticsSummary(
             StatsPeriod.Today, TotalScans: 10, ListingsScanned: 500, OpportunitiesFound: 8, AverageScanMs: 120,
             Purchases: 3, Attempts: 3, SuccessRatePercent: 100m, AverageOpportunityProfit: 5m, AverageOpportunityProfitPercent: 15m,
-            BestTradeProfit: 42.5m, BestTradeLabel: "Karambit | Fade",
+            BestTradeProfit: 42.5m, BestTradeLabel: "Karambit | Fade", BestTradeIsRealized: true,
             MarketplaceBreakdown: [], TopSkins: []);
 
         var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
@@ -243,7 +243,7 @@ public class DiscordEmbedFormatterTests
     public void ForDailySummary_NoBestTrade_OmitsBestTradeField()
     {
         var summary = new StatisticsSummary(
-            StatsPeriod.Today, 0, 0, 0, 0, 0, 0, 0m, 0m, 0m, 0m, null, [], []);
+            StatsPeriod.Today, 0, 0, 0, 0, 0, 0, 0m, 0m, 0m, 0m, null, false, [], []);
 
         var content = DiscordEmbedFormatter.ForDailySummary(summary, "$");
 

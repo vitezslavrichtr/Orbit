@@ -147,7 +147,6 @@ public partial class App : Application
         }
 
         var viewModel = Services.GetRequiredService<DashboardViewModel>();
-        await viewModel.InitializeAsync();
 
         // Instantiated for its event subscriptions + tray icon; must exist on the UI thread
         // before the first scan can fire notifications.
@@ -158,6 +157,12 @@ public partial class App : Application
 
         // Now that the window exists, start listening for a second launch that wants us to surface it.
         RegisterSecondInstanceListener(mainWindow);
+
+        // Populate the dashboard AFTER the window is up. InitializeAsync values holdings against the
+        // sales-history source (rate-limited CSFloat HTTP), so awaiting it before Show() meant a
+        // returning user with holdings stared at nothing — the app looked like it hadn't launched.
+        // Its own refreshes marshal to the dispatcher and are non-fatal, so fire-and-forget is safe.
+        _ = viewModel.InitializeAsync();
     }
 
     /// <summary>

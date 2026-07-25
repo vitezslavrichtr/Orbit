@@ -64,9 +64,12 @@ public partial class StatisticsViewModel : ObservableObject
             AvgProfitLabel = s.OpportunitiesFound == 0
                 ? "—"
                 : $"{_fx.Money(s.AverageOpportunityProfit)} ({s.AverageOpportunityProfitPercent:0.#}%)";
+            // A best OPPORTUNITY (nothing sold yet) must not read as a completed trade.
             BestTradeLabel = s.BestTradeLabel is null
                 ? "—"
-                : $"{_fx.Money(s.BestTradeProfit)} · {s.BestTradeLabel}";
+                : s.BestTradeIsRealized
+                    ? $"{_fx.Money(s.BestTradeProfit)} · {s.BestTradeLabel}"
+                    : $"{_fx.Money(s.BestTradeProfit)} · {s.BestTradeLabel} (best opportunity — not sold)";
             AvgScanTimeLabel = s.TotalScans == 0 ? "—" : $"{s.AverageScanMs / 1000.0:0.00}s";
 
             MarketplaceBreakdown.Clear();

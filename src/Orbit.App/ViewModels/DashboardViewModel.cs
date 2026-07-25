@@ -194,6 +194,9 @@ public partial class DashboardViewModel : ObservableObject
     {
         if (_scanEngine.IsRunning)
         {
+            // StopAsync waits for the in-flight scan cycle to unwind, which can take a moment;
+            // without this the button just sat there looking dead until it returned.
+            StatusText = "Stopping…";
             await _scanEngine.StopAsync();
             IsScanning = false;
             StatusText = "Ready To Scan Markets";

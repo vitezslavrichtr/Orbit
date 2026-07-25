@@ -21,6 +21,9 @@ public sealed record StatisticsSummary(
     decimal AverageOpportunityProfitPercent,
     decimal BestTradeProfit,
     string? BestTradeLabel,
+    // True when BestTrade is an actual realized SALE. False means it's the best opportunity SEEN
+    // (a hypothetical), which must not be presented as a completed trade.
+    bool BestTradeIsRealized,
     IReadOnlyList<BreakdownItem> MarketplaceBreakdown,
     IReadOnlyList<BreakdownItem> TopSkins);
 
@@ -60,6 +63,7 @@ public sealed class StatisticsService(
         decimal bestProfit = 0m;
         string? bestLabel = null;
         var sold = buys.Where(p => p.Status == PurchaseStatus.Sold).ToList();
+        var bestIsRealized = sold.Count > 0;
         if (sold.Count > 0)
         {
             var best = sold
@@ -93,7 +97,7 @@ public sealed class StatisticsService(
         return new StatisticsSummary(
             period, totalScans, listingsScanned, snaps.Count, avgScanMs,
             acquired, attempts, successRate, avgProfit, avgProfitPct,
-            bestProfit, bestLabel, marketplaceBreakdown, topSkins);
+            bestProfit, bestLabel, bestIsRealized, marketplaceBreakdown, topSkins);
     }
 
     // "Today/Week/Month" are the user's LOCAL calendar windows, so the boundary is local

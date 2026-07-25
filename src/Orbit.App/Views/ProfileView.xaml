@@ -82,8 +82,8 @@
 
                     <TextBlock Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" Margin="0,0,0,4">
                         Notifies on: opportunities found, pending purchase approvals, completed purchases,
-                        failed purchases, and API errors — each with item, prices, profit %, float, marketplace
-                        and timestamp. Alerts are rate-limited and never slow down scanning.
+                        failed purchases, and API errors — each embed leads with the skin name and shows price,
+                        profit %, float and pattern. Alerts are rate-limited and never slow down scanning.
                     </TextBlock>
                 </StackPanel>
             </Border>
