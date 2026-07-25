@@ -16,6 +16,9 @@ public sealed class ListingRowDisplay(ScanSnapshotEntity entity, FxRateService f
     public string Fees => fx.Money(entity.SellingFees);
     public string Profit => fx.Money(entity.Profit, signed: true);
     public bool IsProfitable => entity.Profit >= 0;
+    /// <summary>Raw signed profit % so the view can colour it by sign — the column was hardcoded
+    /// green, so a loss rendered as a green (positive-looking) figure.</summary>
+    public decimal ProfitPercentValue => entity.ProfitPercent;
     public string ProfitPercent => $"{(entity.ProfitPercent >= 0 ? "+" : "")}{entity.ProfitPercent:0.0}%";
     // InvariantCulture keeps the month name in English regardless of the machine's locale.
     public string ScanTime => entity.ScanTimeUtc.ToLocalTime().ToString("MMM d, HH:mm:ss", CultureInfo.InvariantCulture);

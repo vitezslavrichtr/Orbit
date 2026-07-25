@@ -93,6 +93,24 @@ public partial class SafetyTabViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Auto-Buy means Orbit purchases matching items with no per-item approval — the most
+    /// consequential switch on the page after Live, but it was a single unguarded toggle. Confirm
+    /// before enabling it (reverting the toggle if declined). Live is what actually gates real money,
+    /// and it has its own I-UNDERSTAND flow, so the copy points that out rather than blocking.
+    /// </summary>
+    partial void OnIsAutoBuyModeChanged(bool value)
+    {
+        if (_loadingFromSettings || !value) return;
+
+        var confirm = System.Windows.MessageBox.Show(
+            "Auto-Buy lets Orbit purchase matching items on its own, with no per-item approval.\n\n" +
+            "It only spends REAL money while Trade Mode is Live (in Simulation these are paper trades). " +
+            "Your safety limits still apply.\n\nEnable Auto-Buy?",
+            "Orbit — enable Auto-Buy", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning);
+        if (confirm != System.Windows.MessageBoxResult.OK) IsAutoBuyMode = false;
+    }
+
     [RelayCommand]
     private void RequestEnableLive()
     {

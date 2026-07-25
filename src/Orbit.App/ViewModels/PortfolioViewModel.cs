@@ -63,6 +63,7 @@ public partial class PortfolioViewModel : ObservableObject
     public ObservableCollection<SoldRow> SoldItems { get; } = [];
 
     [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private string _errorMessage = "";
     [ObservableProperty] private bool _hasHoldings;
     [ObservableProperty] private bool _hasSold;
     [ObservableProperty] private string _modeLabel = "Live";
@@ -117,6 +118,7 @@ public partial class PortfolioViewModel : ObservableObject
         IsLoading = true;
         try
         {
+            ErrorMessage = "";
             var mode = _settings.SafetySettings.TradeMode;
             ModeLabel = mode == TradeMode.Live ? "Live" : "Simulation (paper)";
 
@@ -161,6 +163,12 @@ public partial class PortfolioViewModel : ObservableObject
             UnpricedHoldingsNote = unpriced > 0
                 ? $"{unpriced} of {s.HoldingsCount} holdings couldn't be priced (no recent sales) — they're excluded from Inventory Value and Unrealized/Total Profit."
                 : "";
+        }
+        catch (Exception ex)
+        {
+            // Valuing holdings hits the network; a failure used to throw out of this fire-and-forget
+            // refresh, leaving a zeroed page indistinguishable from "you have no holdings".
+            ErrorMessage = $"Couldn't load your portfolio: {ex.Message}";
         }
         finally
         {

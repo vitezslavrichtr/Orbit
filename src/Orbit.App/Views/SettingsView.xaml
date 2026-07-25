@@ -464,7 +464,7 @@
                                         <StackPanel Grid.Column="1" HorizontalAlignment="Right">
                                             <TextBlock Text="{Binding Listed}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" HorizontalAlignment="Right" />
                                             <TextBlock Text="{Binding ProfitPercent}" HorizontalAlignment="Right" FontSize="{StaticResource FontSizeCaption}"
-                                                       Foreground="{StaticResource SuccessGreenBrush}" />
+                                                       Foreground="{Binding ProfitPercentValue, Converter={StaticResource SignToBrushConverter}}" />
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
