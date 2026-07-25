@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Orbit.Core;
@@ -14,6 +15,7 @@ public partial class ScanTabViewModel : ObservableObject
     [ObservableProperty] private string _maxPurchasesPerDay = "5";
     [ObservableProperty] private string _displayCurrency = "USD";
     [ObservableProperty] private string _saveStatus = "";
+    [ObservableProperty] private bool _saveStatusIsError;
 
     public IReadOnlyList<string> SupportedCurrencies => DiscordEmbedFormatter.SupportedCurrencies;
 
@@ -44,7 +46,7 @@ public partial class ScanTabViewModel : ObservableObject
         MaxPurchasesPerScan = "1";
         MaxPurchasesPerDay = "5";
         DisplayCurrency = "USD";
-        SaveStatus = "Recommended values loaded — press Save to apply.";
+        Ok("Recommended values loaded — press Save to apply.");
     }
 
     [RelayCommand]
@@ -54,12 +56,26 @@ public partial class ScanTabViewModel : ObservableObject
         // those fields through unchanged. Omitting any one of them silently reverts it to its
         // ScanSettings default the next time this tab is saved (this has already bitten the
         // Discord fields once — see the commit history — so this list must stay exhaustive).
+        // Validate before saving. These used to fall back to the factory defaults (30s / 1 / 5) on
+        // anything unparseable and STILL report "Saved." — so a typo silently replaced the user's
+        // purchase caps with different numbers and told them it worked.
+        if (!NumericInput.TryParseCount(ScanIntervalSeconds, out var sec, out var e))
+        { Fail($"Scan interval: {e}"); return; }
+        if (!NumericInput.TryParseCount(MaxPurchasesPerScan, out var mps, out e))
+        { Fail($"Max purchases per scan: {e}"); return; }
+        if (!NumericInput.TryParseCount(MaxPurchasesPerDay, out var mpd, out e))
+        { Fail($"Max purchases per day: {e}"); return; }
+
+        // The 5s floor protects the marketplace rate limits; say so instead of clamping silently.
+        var clampedInterval = Math.Max(5, sec);
+        var intervalNote = clampedInterval != sec ? $" Scan interval raised to the {clampedInterval}s minimum." : "";
+
         var existing = _settingsService.ScanSettings;
         var settings = new ScanSettings
         {
-            ScanInterval = TimeSpan.FromSeconds(int.TryParse(ScanIntervalSeconds, out var sec) ? Math.Max(5, sec) : 30),
-            MaxPurchasesPerScan = int.TryParse(MaxPurchasesPerScan, out var mps) ? Math.Max(0, mps) : 1,
-            MaxPurchasesPerDay = int.TryParse(MaxPurchasesPerDay, out var mpd) ? Math.Max(0, mpd) : 5,
+            ScanInterval = TimeSpan.FromSeconds(clampedInterval),
+            MaxPurchasesPerScan = mps,
+            MaxPurchasesPerDay = mpd,
             DisplayCurrency = string.IsNullOrWhiteSpace(DisplayCurrency) ? "USD" : DisplayCurrency.ToUpperInvariant(),
             // Not editable on this tab — carry through so it isn't reset to its default on every save.
             SalesHistoryWindowDays = existing.SalesHistoryWindowDays,
@@ -81,6 +97,12 @@ public partial class ScanTabViewModel : ObservableObject
         };
 
         await _settingsService.SaveScanSettingsAsync(settings);
-        SaveStatus = "Saved.";
+        ScanIntervalSeconds = clampedInterval.ToString(CultureInfo.InvariantCulture);
+        Ok($"Saved.{intervalNote}");
     }
+
+    /// <summary>Status message + severity — the view painted SaveStatus unconditionally green, so a
+    /// rejected save read exactly like a successful one.</summary>
+    private void Fail(string message) { SaveStatus = message; SaveStatusIsError = true; }
+    private void Ok(string message) { SaveStatus = message; SaveStatusIsError = false; }
 }

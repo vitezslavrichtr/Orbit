@@ -80,6 +80,7 @@ public partial class FiltersTabViewModel : ObservableObject
     [ObservableProperty] private string? _minLiquidity;
     [ObservableProperty] private string? _skinNameContains;
     [ObservableProperty] private string _saveStatus = "";
+    [ObservableProperty] private bool _saveStatusIsError;
 
     // Watchlist add form.
     [ObservableProperty] private string _watchSkinNameInput = "";
@@ -137,12 +138,18 @@ public partial class FiltersTabViewModel : ObservableObject
         var name = NewPresetName.Trim();
         if (name.Length == 0) return;
 
+        if (!TryBuildCriteriaFromFields(out var criteria, out var error))
+        {
+            Fail(error);
+            return;
+        }
+
         var presets = await _settingsService.GetFilterPresetsAsync();
-        presets[name] = BuildCriteriaFromFields();
+        presets[name] = criteria;
         await _settingsService.SaveFilterPresetsAsync(presets);
         NewPresetName = "";
         await RefreshPresetsAsync();
-        SaveStatus = $"Preset \"{name}\" saved.";
+        Ok($"Preset \"{name}\" saved.");
     }
 
     /// <summary>Loading a preset applies it immediately — one click to switch strategies.</summary>
@@ -154,7 +161,7 @@ public partial class FiltersTabViewModel : ObservableObject
 
         await _settingsService.SaveFilterCriteriaAsync(criteria);
         LoadFromSettings();
-        SaveStatus = $"Preset \"{name}\" applied.";
+        Ok($"Preset \"{name}\" applied.");
     }
 
     [RelayCommand]
@@ -164,7 +171,7 @@ public partial class FiltersTabViewModel : ObservableObject
         if (!presets.Remove(name)) return;
         await _settingsService.SaveFilterPresetsAsync(presets);
         await RefreshPresetsAsync();
-        SaveStatus = $"Preset \"{name}\" deleted.";
+        Ok($"Preset \"{name}\" deleted.");
     }
 
     private async Task RefreshBlacklistAsync()
@@ -280,17 +287,9 @@ public partial class FiltersTabViewModel : ObservableObject
         await RefreshWatchlistAsync();
     }
 
-    private static bool TryParseOptionalDecimal(string? input, out decimal? value)
-    {
-        value = null;
-        if (string.IsNullOrWhiteSpace(input)) return true;
-        if (decimal.TryParse(input, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v >= 0)
-        {
-            value = v;
-            return true;
-        }
-        return false;
-    }
+    // Strict (no thousands separators) so a watchlist max-price of "1,50" can't become 150.
+    private static bool TryParseOptionalDecimal(string? input, out decimal? value) =>
+        NumericInput.TryParseOptionalAmount(input, out value, out _);
 
     private static bool TryParseOptionalFloat(string? input, out double? value)
     {
@@ -334,28 +333,63 @@ public partial class FiltersTabViewModel : ObservableObject
         SkinNameContains = null;
         foreach (var w in Wears) w.IsSelected = false;
         foreach (var m in Marketplaces) m.IsSelected = m.Marketplace == Marketplace.CSFloat;
-        SaveStatus = "Recommended values loaded — press Save to apply.";
+        Ok("Recommended values loaded — press Save to apply.");
     }
 
-    private FilterCriteria BuildCriteriaFromFields() => new()
+    /// <summary>
+    /// Builds the criteria, or reports which field is wrong. Every numeric field is parsed strictly
+    /// via <see cref="NumericInput"/>: the previous helpers used a bare TryParse that (a) treated a
+    /// decimal comma as a thousands separator — so "1,50" in Max Price became a 150 buy ceiling —
+    /// and (b) silently returned null ("no filter") for anything unparseable while Save still
+    /// reported "Saved.". Both silently changed which items Orbit would buy.
+    /// </summary>
+    private bool TryBuildCriteriaFromFields(out FilterCriteria criteria, out string error)
     {
-        MinPrice = ParseDecimal(MinPrice),
-        MaxPrice = ParseDecimal(MaxPrice),
-        MinProfit = ParseDecimal(MinProfit),
-        MinProfitPercent = ParseDecimal(MinProfitPercent),
-        MinLiquidity = ParseInt(MinLiquidity),
-        SkinNameContains = string.IsNullOrWhiteSpace(SkinNameContains) ? null : SkinNameContains,
-        Wears = Wears.Where(w => w.IsSelected).Select(w => w.Wear).ToList(),
-        Marketplaces = Marketplaces.Where(m => m.IsSelected).Select(m => m.Marketplace).ToList(),
-    };
+        criteria = new FilterCriteria();
+
+        if (!NumericInput.TryParseOptionalAmount(MinPrice, out var minPrice, out var e))
+        { error = $"Min price: {e}"; return false; }
+        if (!NumericInput.TryParseOptionalAmount(MaxPrice, out var maxPrice, out e))
+        { error = $"Max price: {e}"; return false; }
+        if (!NumericInput.TryParseOptionalAmount(MinProfit, out var minProfit, out e))
+        { error = $"Min profit: {e}"; return false; }
+        if (!NumericInput.TryParseOptionalAmount(MinProfitPercent, out var minProfitPercent, out e))
+        { error = $"Min profit %: {e}"; return false; }
+        if (!NumericInput.TryParseOptionalCount(MinLiquidity, out var minLiquidity, out e))
+        { error = $"Min liquidity: {e}"; return false; }
+
+        if (minPrice is { } lo && maxPrice is { } hi && lo > hi)
+        { error = "Min price can't be higher than max price."; return false; }
+
+        criteria = new FilterCriteria
+        {
+            MinPrice = minPrice,
+            MaxPrice = maxPrice,
+            MinProfit = minProfit,
+            MinProfitPercent = minProfitPercent,
+            MinLiquidity = minLiquidity,
+            SkinNameContains = string.IsNullOrWhiteSpace(SkinNameContains) ? null : SkinNameContains,
+            Wears = Wears.Where(w => w.IsSelected).Select(w => w.Wear).ToList(),
+            Marketplaces = Marketplaces.Where(m => m.IsSelected).Select(m => m.Marketplace).ToList(),
+        };
+        error = "";
+        return true;
+    }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
-        await _settingsService.SaveFilterCriteriaAsync(BuildCriteriaFromFields());
-        SaveStatus = "Saved.";
+        if (!TryBuildCriteriaFromFields(out var criteria, out var error))
+        {
+            Fail(error);
+            return;
+        }
+        await _settingsService.SaveFilterCriteriaAsync(criteria);
+        Ok("Saved.");
     }
 
-    private static decimal? ParseDecimal(string? s) => decimal.TryParse(s, out var v) ? v : null;
-    private static int? ParseInt(string? s) => int.TryParse(s, out var v) ? v : null;
+    /// <summary>Status message + severity — the view painted SaveStatus unconditionally green, so a
+    /// rejected save read exactly like a successful one.</summary>
+    private void Fail(string message) { SaveStatus = message; SaveStatusIsError = true; }
+    private void Ok(string message) { SaveStatus = message; SaveStatusIsError = false; }
 }

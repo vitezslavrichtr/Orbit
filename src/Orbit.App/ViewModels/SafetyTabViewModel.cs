@@ -11,9 +11,24 @@ public partial class SafetyTabViewModel : ObservableObject
 
     private const string LiveConfirmationPhrase = "I UNDERSTAND";
 
+    // Pending (what the toggles show) vs persisted (what the engine will actually do). These used to
+    // be one value, so flipping a toggle immediately relabelled the card — the Trade Mode caption
+    // could read "Simulation — no real money moves" while the saved setting was still Live and the
+    // scan loop was buying for real. The captions now describe the PERSISTED state and an explicit
+    // hint appears while a toggle is staged but unsaved.
+    [NotifyPropertyChangedFor(nameof(HasUnsavedModeChange))]
     [ObservableProperty] private bool _isLiveMode;
+    [NotifyPropertyChangedFor(nameof(HasUnsavedModeChange))]
     [ObservableProperty] private bool _isAutoBuyMode;
+    [NotifyPropertyChangedFor(nameof(HasUnsavedModeChange))]
+    [ObservableProperty] private bool _isLivePersisted;
+    [NotifyPropertyChangedFor(nameof(HasUnsavedModeChange))]
+    [ObservableProperty] private bool _isAutoBuyPersisted;
+    [ObservableProperty] private bool _saveStatusIsError;
     [ObservableProperty] private bool _emergencyStopActive;
+
+    /// <summary>True while a mode toggle has been flipped but not yet saved.</summary>
+    public bool HasUnsavedModeChange => IsLiveMode != IsLivePersisted || IsAutoBuyMode != IsAutoBuyPersisted;
     [ObservableProperty] private string _minProfitPercent = "10";
     [ObservableProperty] private string? _maxPurchasePrice;
     [ObservableProperty] private string? _maxDailySpend;
@@ -40,6 +55,8 @@ public partial class SafetyTabViewModel : ObservableObject
         var s = _settingsService.SafetySettings;
         IsLiveMode = s.TradeMode == TradeMode.Live;
         IsAutoBuyMode = s.PurchaseMode == PurchaseMode.AutoBuy;
+        IsLivePersisted = IsLiveMode;
+        IsAutoBuyPersisted = IsAutoBuyMode;
         EmergencyStopActive = s.EmergencyStop;
         MinProfitPercent = s.MinProfitPercent.ToString();
         MaxPurchasePrice = s.MaxPurchasePrice?.ToString();
@@ -119,11 +136,11 @@ public partial class SafetyTabViewModel : ObservableObject
         // must NOT silently coalesce to null — null means "no cap", so a typo like "50,00" used
         // to delete a spend limit while cheerfully showing "Saved." An empty field is the only
         // legitimate way to mean "no cap".
-        if (!TryParseRequired(MinProfitPercent, out var minProfit, out var e1)) { SaveStatus = $"Min profit %: {e1}"; return; }
-        if (!TryParseOptional(MaxPurchasePrice, out var maxPurchase, out var e2)) { SaveStatus = $"Max purchase price: {e2}"; return; }
-        if (!TryParseOptional(MaxDailySpend, out var maxDaily, out var e3)) { SaveStatus = $"Max daily spend: {e3}"; return; }
-        if (!TryParseIntRequired(MinLiquidity, out var minLiq, out var e4)) { SaveStatus = $"Min liquidity: {e4}"; return; }
-        if (!TryParseIntRequired(MinHistoricalSales, out var minSales, out var e5)) { SaveStatus = $"Min historical sales: {e5}"; return; }
+        if (!TryParseRequired(MinProfitPercent, out var minProfit, out var e1)) { Fail($"Min profit %: {e1}"); return; }
+        if (!TryParseOptional(MaxPurchasePrice, out var maxPurchase, out var e2)) { Fail($"Max purchase price: {e2}"); return; }
+        if (!TryParseOptional(MaxDailySpend, out var maxDaily, out var e3)) { Fail($"Max daily spend: {e3}"); return; }
+        if (!TryParseIntRequired(MinLiquidity, out var minLiq, out var e4)) { Fail($"Min liquidity: {e4}"); return; }
+        if (!TryParseIntRequired(MinHistoricalSales, out var minSales, out var e5)) { Fail($"Min historical sales: {e5}"); return; }
 
         var settings = new SafetySettings
         {
@@ -138,26 +155,36 @@ public partial class SafetyTabViewModel : ObservableObject
         };
 
         await _settingsService.SaveSafetySettingsAsync(settings);
-        SaveStatus = "Saved.";
+        // Captions read from the PERSISTED state, so refresh it now that the save landed — otherwise
+        // the "unsaved" hint would linger after a successful Save.
+        IsLivePersisted = settings.TradeMode == TradeMode.Live;
+        IsAutoBuyPersisted = settings.PurchaseMode == PurchaseMode.AutoBuy;
+        Ok("Saved.");
     }
 
-    private static bool TryParseRequired(string? input, out decimal value, out string error)
-    {
-        if (decimal.TryParse(input, out value) && value >= 0) { error = ""; return true; }
-        value = 0m; error = "enter a number (e.g. 10)."; return false;
-    }
+    /// <summary>Status message + its severity. SaveStatus used to be painted unconditionally in
+    /// success-green by the view, so a rejected save ("Max daily spend: …") read exactly like
+    /// "Saved." to anyone skimming for a green light.</summary>
+    private void Fail(string message) { SaveStatus = message; SaveStatusIsError = true; }
+    private void Ok(string message) { SaveStatus = message; SaveStatusIsError = false; }
+
+    // All three delegate to NumericInput, which rejects group separators. The bare
+    // decimal.TryParse(input, out value) these used previously defaults to NumberStyles.Number, and
+    // since the app forces InvariantCulture that made "," a THOUSANDS separator — so a user typing
+    // "50,00" into Max Daily Spend silently saved a 5000 cap, 100x what they intended, on the very
+    // control that limits how much real money Orbit may spend.
+    private static bool TryParseRequired(string? input, out decimal value, out string error) =>
+        NumericInput.TryParseAmount(input, out value, out error);
 
     // An empty field legitimately means "no cap"; a non-empty field must parse to a non-negative number.
     private static bool TryParseOptional(string? input, out decimal? value, out string error)
     {
-        if (string.IsNullOrWhiteSpace(input)) { value = null; error = ""; return true; }
-        if (decimal.TryParse(input, out var parsed) && parsed >= 0) { value = parsed; error = ""; return true; }
-        value = null; error = "enter a number, or clear it for no cap."; return false;
+        if (NumericInput.TryParseOptionalAmount(input, out value, out error)) return true;
+        if (error == NumericInput.CommaHint) return false;
+        error = "enter a number, or clear it for no cap.";
+        return false;
     }
 
-    private static bool TryParseIntRequired(string? input, out int value, out string error)
-    {
-        if (int.TryParse(input, out value) && value >= 0) { error = ""; return true; }
-        value = 0; error = "enter a whole number (e.g. 1)."; return false;
-    }
+    private static bool TryParseIntRequired(string? input, out int value, out string error) =>
+        NumericInput.TryParseCount(input, out value, out error);
 }

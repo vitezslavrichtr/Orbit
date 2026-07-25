@@ -285,7 +285,7 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{Binding SaveStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
                     <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                 </StackPanel>
@@ -312,7 +312,7 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{Binding SaveStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
                     <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                 </StackPanel>
@@ -328,10 +328,15 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Trade Mode" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" />
+                            <!-- Bound to the PERSISTED mode, not the toggle: describing the pending
+                                 toggle let this read "Simulation — no real money moves" while the
+                                 saved setting was still Live and the engine was buying for real. -->
                             <TextBlock Text="Simulation — no real money moves" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                       Visibility="{Binding IsLiveMode, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsLivePersisted, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
                             <TextBlock Text="LIVE — real purchases can execute" Foreground="{StaticResource DangerRedBrush}" FontSize="{StaticResource FontSizeCaption}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
-                                       Visibility="{Binding IsLiveMode, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsLivePersisted, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                            <TextBlock Text="Unsaved change — press Save Changes to apply it" Foreground="{StaticResource StatTrakOrangeBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                       Visibility="{Binding HasUnsavedModeChange, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
                         </StackPanel>
                         <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
                                       IsChecked="{Binding IsLiveMode, Mode=OneWay}"
@@ -361,10 +366,11 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Purchase Mode" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" />
+                            <!-- Persisted state, same reason as Trade Mode above. -->
                             <TextBlock Text="Confirmation — you approve each buy" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                       Visibility="{Binding IsAutoBuyMode, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsAutoBuyPersisted, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
                             <TextBlock Text="Auto-Buy — executes automatically when every condition passes" Foreground="{StaticResource StatTrakOrangeBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                       Visibility="{Binding IsAutoBuyMode, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsAutoBuyPersisted, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
                         </StackPanel>
                         <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" IsChecked="{Binding IsAutoBuyMode}" />
                     </Grid>
@@ -418,7 +424,7 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{Binding SaveStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
                     <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                 </StackPanel>

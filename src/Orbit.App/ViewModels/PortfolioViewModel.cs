@@ -19,6 +19,10 @@ public sealed class HoldingRow(HoldingValuation valuation, string currencySymbol
     public string FloatLabel => valuation.Holding.Float is { } f ? f.ToString("0.0000", CultureInfo.InvariantCulture) : "—";
     public string PaidLabel => $"{currencySymbol}{valuation.Holding.PurchasePrice:0.00}";
     public string ValueLabel => valuation.CurrentValue is { } v ? $"{currencySymbol}{v:0.00}" : "—";
+    /// <summary>The raw estimate behind <see cref="ValueLabel"/>. The sell prefill uses THIS rather
+    /// than scraping the formatted label — stripping symbol characters off the label broke for every
+    /// multi-character symbol (CHF, BTC, ETH, SOL, USDT), prefilling text the validator rejected.</summary>
+    public decimal? CurrentValue => valuation.CurrentValue;
     public bool IsPriced => valuation.CurrentValue is not null;
     public decimal UnrealizedProfit => valuation.UnrealizedProfit ?? 0m;
     public string UnrealizedLabel => valuation.UnrealizedProfit is { } p
@@ -144,8 +148,13 @@ public partial class PortfolioViewModel : ObservableObject
         SellingHoldingId = holdingId;
         SellError = "";
         // Prefill with the current estimated value if we have it, so one click + Enter is typical.
+        // Formatted from the raw decimal, never scraped off the display label — the old
+        // TrimStart('$','€','£','K','č',' ') left "CHF "/"BTC "/"ETH "/"SOL "/"USDT " in place, so the
+        // prefill was text this VM's own validator then rejected.
         var row = Holdings.FirstOrDefault(h => h.Id == holdingId);
-        SellPriceInput = row is { IsPriced: true } ? row.ValueLabel.TrimStart('$', '€', '£', 'K', 'č', ' ') : "";
+        SellPriceInput = row?.CurrentValue is { } value
+            ? value.ToString("0.00", CultureInfo.InvariantCulture)
+            : "";
         OnPropertyChanged(nameof(IsSelling));
     }
 
@@ -162,9 +171,12 @@ public partial class PortfolioViewModel : ObservableObject
     private async Task ConfirmSellAsync()
     {
         if (SellingHoldingId is not { } id) return;
-        if (!decimal.TryParse(SellPriceInput, NumberStyles.Number, CultureInfo.InvariantCulture, out var salePrice) || salePrice < 0)
+        // Strict parse: NumberStyles.Number allowed thousands separators, so a European user typing
+        // "42,50" recorded a 4250 sale — a 100x corruption of the money ledger and every realized
+        // P&L figure derived from it. NumericInput rejects ambiguous input instead of guessing.
+        if (!NumericInput.TryParseAmount(SellPriceInput, out var salePrice, out var priceError))
         {
-            SellError = "Enter the sale price (e.g. 42.50).";
+            SellError = priceError;
             return;
         }
 
