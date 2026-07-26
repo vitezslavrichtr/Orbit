@@ -97,6 +97,23 @@ public sealed class NotificationCoordinator : IDisposable
     {
         if (_firstHideNoticeShown) return;
         _firstHideNoticeShown = true;
+
+        // Live + running is the one case where a hidden window keeps spending REAL money, so it gets
+        // a modal the user has to dismiss rather than a toast — DesktopNotifications is a setting
+        // they can switch off, and this particular surprise is not one they can afford to miss.
+        // Every other case stays a toast, which is proportionate to "it's idling in the tray".
+        if (_engine.IsRunning && _settings.SafetySettings.TradeMode == TradeMode.Live)
+        {
+            _dispatcher.Invoke(() => System.Windows.MessageBox.Show(
+                "Orbit is minimised to the tray, not shut down — and it's scanning in LIVE mode, so it "
+                + "can keep buying with real money while the window is closed.\n\n"
+                + "To stop it: right-click the tray icon and choose Exit to quit for good, or reopen "
+                + "Orbit and press the Emergency Stop to halt buying immediately.",
+                "Orbit — still trading in Live mode",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning));
+            return;
+        }
+
         var body = _engine.IsRunning
             ? "It'll keep scanning in the background — right-click the tray icon to quit for good."
             : "It's just sitting in the tray for now — right-click the icon to quit for good.";
@@ -108,7 +125,7 @@ public sealed class NotificationCoordinator : IDisposable
         var emojiTag = _bot.ResolveMarketplaceEmojiTag(e.Listing.Marketplace);
 
         ShowToast("Watchlist hit",
-            $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})", playSound: true);
+            $"{e.Listing.SkinName} — {Money(e.Listing.ListedPrice)} ({FormatPercent(e.Profit.ProfitPercent)})", playSound: true);
         _ = _discord.NotifyWatchlistAsync(e.WatchLabel, e.Listing, e.Profit, emojiTag);
 
         if (_settings.ScanSettings.DiscordDmEnabled && _settings.ScanSettings.DiscordNotifyWatchlist)
@@ -150,7 +167,7 @@ public sealed class NotificationCoordinator : IDisposable
         var emojiTag = _bot.ResolveMarketplaceEmojiTag(e.Listing.Marketplace);
 
         ShowToast("Opportunity found",
-            $"{e.Listing.SkinName} — {e.Listing.ListedPrice:0.00} ({FormatPercent(e.Profit.ProfitPercent)})",
+            $"{e.Listing.SkinName} — {Money(e.Listing.ListedPrice)} ({FormatPercent(e.Profit.ProfitPercent)})",
             playSound: false);
         _ = _discord.NotifyOpportunityAsync(e.Listing, e.Profit, emojiTag);
 
@@ -183,7 +200,7 @@ public sealed class NotificationCoordinator : IDisposable
 
             case PurchaseStatus.PendingConfirmation:
                 ShowToast("Approval needed",
-                    $"{p.SkinName} for {p.PurchasePrice:0.00} — open Orbit to approve", playSound: true);
+                    $"{p.SkinName} for {Money(p.PurchasePrice)} — open Orbit to approve", playSound: true);
                 _ = _discord.NotifyPendingApprovalAsync(p);
                 if (dmEnabled && _settings.ScanSettings.DiscordNotifyApprovalNeeded)
                 {
@@ -194,7 +211,7 @@ public sealed class NotificationCoordinator : IDisposable
 
             case PurchaseStatus.Filled:
                 ShowToast("Purchase complete",
-                    $"Bought {p.SkinName} for {p.PurchasePrice:0.00}", playSound: true);
+                    $"Bought {p.SkinName} for {Money(p.PurchasePrice)}", playSound: true);
                 _ = _discord.NotifyPurchaseCompletedAsync(p, simulated: false);
                 if (dmEnabled && _settings.ScanSettings.DiscordNotifyPurchaseCompleted)
                 {
@@ -204,7 +221,7 @@ public sealed class NotificationCoordinator : IDisposable
 
             case PurchaseStatus.SimulatedFilled:
                 ShowToast("Simulated purchase",
-                    $"[SIM] Bought {p.SkinName} for {p.PurchasePrice:0.00}", playSound: true);
+                    $"[SIM] Bought {p.SkinName} for {Money(p.PurchasePrice)}", playSound: true);
                 _ = _discord.NotifyPurchaseCompletedAsync(p, simulated: true);
                 if (dmEnabled && _settings.ScanSettings.DiscordNotifyPurchaseCompleted)
                 {
@@ -248,6 +265,16 @@ public sealed class NotificationCoordinator : IDisposable
     // the exact defect FX conversion was added to remove. USD until conversion is threaded through
     // the formatter itself.
     private static string CurrencySymbol() => Currency.Symbol("USD");
+
+    /// <summary>
+    /// A toast amount WITH its unit. Every desktop notification used to render a bare "42.50" — no
+    /// symbol at all — so the reader had no way to tell what the number was denominated in, and a
+    /// user on a non-USD display currency saw a figure that matched neither the app nor their wallet.
+    /// Same USD basis and same symbol as the Discord embeds, for the reason documented on
+    /// <see cref="CurrencySymbol"/>: these strings are built from raw marketplace USD decimals, not
+    /// from the FX-converted values the desktop UI renders.
+    /// </summary>
+    private static string Money(decimal amount) => $"{CurrencySymbol()}{amount:0.00}";
 
     private static string FormatPercent(decimal percent) =>
         $"{(percent >= 0 ? "+" : "")}{percent:0.#}%";

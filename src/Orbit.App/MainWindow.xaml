@@ -47,8 +47,15 @@
                                 Click="OnMinimizeClick" ToolTip="Minimize" AutomationProperties.Name="Minimize">
                             <svgc:SvgViewbox Source="/Assets/Icons/window-minimize.svg" Width="17" Height="6" />
                         </Button>
+                        <!-- This button HIDES the window (OnWindowClosing turns every close path into
+                             a Hide so the scanner keeps running). Labelling it plain "Close" was the
+                             root cause of "I closed Orbit and it kept buying" — the tooltip now says
+                             what actually happens, and NotificationCoordinator escalates to a modal
+                             warning the first time this is used while Live trading is running. -->
                         <Button Width="26" Height="20" Style="{StaticResource CircleIconButtonStyle}"
-                                Click="OnCloseClick" Margin="4,0,0,0" ToolTip="Close" AutomationProperties.Name="Close">
+                                Click="OnCloseClick" Margin="4,0,0,0"
+                                ToolTip="Close to tray — Orbit keeps running and scanning in the background. Right-click the tray icon to quit for good."
+                                AutomationProperties.Name="Close to tray">
                             <svgc:SvgViewbox Source="/Assets/Icons/window-close.svg" Width="11" Height="11" />
                         </Button>
                     </StackPanel>

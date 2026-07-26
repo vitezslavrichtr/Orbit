@@ -29,7 +29,13 @@ public partial class ApiCredentialsViewModel : ObservableObject
             Marketplace.CSFloat, "CSFloat", "/Assets/MarketLogos/Badges/csfloat.png",
             CredentialKeys.CSFloatApiKey, vault, activityLog,
             (candidateKey, ct) => TestAccountAsync((IAccountTestable)csFloat, candidateKey, ct),
-            isRequired: true));
+            isRequired: true,
+            // Deliberately describes the path in words rather than deep-linking a page whose URL we
+            // can't verify stays put; the link goes to CSFloat's official API documentation, which is
+            // where the authentication section lives.
+            setupHint: "Don't have one? Sign in at csfloat.com, open your account settings and generate "
+                       + "an API key, then paste it here and press Test Connection.",
+            setupUrl: "https://docs.csfloat.com"));
 
         Rows.Add(new MarketplaceCredentialRowViewModel(
             Marketplace.PriceEmpire, "PriceEmpire", "/Assets/MarketLogos/Badges/priceempire.png",

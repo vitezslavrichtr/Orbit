@@ -206,7 +206,26 @@ public partial class SafetyTabViewModel : ObservableObject
         IsLivePersisted = settings.TradeMode == TradeMode.Live;
         IsAutoBuyPersisted = settings.PurchaseMode == PurchaseMode.AutoBuy;
         _hasUnsavedEdits = false; // form now matches persisted state
-        Ok("Saved.");
+        Ok($"Saved.{DescribeUncappedSpend(settings)}");
+    }
+
+    /// <summary>
+    /// Names any spend cap that just saved as "no limit". A blank field legitimately means uncapped,
+    /// but it looks identical to a field the user simply hasn't filled in — so a save that removed a
+    /// real-money ceiling has to say so out loud rather than reporting a bare "Saved."
+    /// Worded harder in Live, where an uncapped setting spends actual money.
+    /// </summary>
+    private static string DescribeUncappedSpend(SafetySettings settings)
+    {
+        var uncapped = new List<string>();
+        if (settings.MaxPurchasePrice is null) uncapped.Add("max purchase price");
+        if (settings.MaxDailySpend is null) uncapped.Add("max daily spend");
+        if (uncapped.Count == 0) return "";
+
+        var joined = string.Join(" and ", uncapped);
+        return settings.TradeMode == TradeMode.Live
+            ? $" Live mode with NO LIMIT on {joined} — Orbit can spend real money without a ceiling."
+            : $" No limit set for {joined} — set one before switching to Live.";
     }
 
     /// <summary>Status message + its severity. SaveStatus used to be painted unconditionally in

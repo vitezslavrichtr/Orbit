@@ -98,6 +98,42 @@ public sealed class NumericInputTests
     }
 
     [Fact]
+    public void TryParseCount_ZeroUnderAMinimumOfOne_IsRejected()
+    {
+        // The purchase-per-scan / per-day caps: 0 parses fine but makes the scan loop skip every
+        // candidate forever, so the save has to reject it rather than report success.
+        Assert.False(NumericInput.TryParseCount("0", out _, out var error, minimum: 1));
+        Assert.NotEqual("", error);
+        Assert.Contains("at least 1", error);
+    }
+
+    [Theory]
+    [InlineData("1", 1)]
+    [InlineData("50", 50)]
+    public void TryParseCount_AtOrAboveTheMinimum_Parses(string input, int expected)
+    {
+        Assert.True(NumericInput.TryParseCount(input, out var value, out _, minimum: 1));
+        Assert.Equal(expected, value);
+    }
+
+    [Fact]
+    public void TryParseCount_MinimumDefaultsToZero_SoExistingCallersAreUnaffected()
+    {
+        // Scan interval, liquidity and historical-sales counts all legitimately accept 0.
+        Assert.True(NumericInput.TryParseCount("0", out var value, out _));
+        Assert.Equal(0, value);
+    }
+
+    [Fact]
+    public void TryParseCount_NegativeUnderAMinimum_StillReportsTheNegativeReason()
+    {
+        // "Can't be negative" is more useful than "at least 1" for a typed minus sign, so the
+        // negative check has to stay ahead of the minimum check.
+        Assert.False(NumericInput.TryParseCount("-3", out _, out var error, minimum: 1));
+        Assert.Equal("Can't be negative.", error);
+    }
+
+    [Fact]
     public void TryParseOptionalCount_Blank_MeansNoLimit()
     {
         Assert.True(NumericInput.TryParseOptionalCount("", out var value, out _));

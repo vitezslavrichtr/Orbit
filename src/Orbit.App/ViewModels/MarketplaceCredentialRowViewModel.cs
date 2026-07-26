@@ -29,6 +29,19 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     /// but is otherwise silently skipped, so a new user shouldn't be blocked by them.</summary>
     public string RequirementLabel { get; }
 
+    /// <summary>
+    /// Where to actually get this marketplace's key, and a link to its docs. Empty for rows we have
+    /// no verified instructions for — an approximate path would be worse than none.
+    ///
+    /// This exists because a brand-new user's very first blocker was unanswerable from inside the
+    /// app: the onboarding banner said "add a CSFloat API key" and routed here, where nothing said
+    /// where a key comes from. The one MANDATORY credential had no guidance while the optional
+    /// Discord bot had a full setup link.
+    /// </summary>
+    public string SetupHint { get; }
+    public string SetupUrl { get; }
+    public bool HasSetupHelp => SetupHint.Length > 0;
+
     [ObservableProperty] private string _keyInput = "";
     [ObservableProperty] private string _maskedKey = "";
     [ObservableProperty] private CredentialStatus _status = CredentialStatus.NotConfigured;
@@ -53,13 +66,17 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
         ActivityLogRepository activityLog,
         Func<string?, CancellationToken, Task<(bool Success, string Message)>> testAsync,
         string placeholderHint = "API Key...",
-        bool isRequired = false)
+        bool isRequired = false,
+        string setupHint = "",
+        string setupUrl = "")
     {
         Marketplace = marketplace;
         DisplayName = displayName;
         LogoAsset = logoAsset;
         PlaceholderHint = placeholderHint;
         RequirementLabel = isRequired ? "Required for scanning & purchases" : "Optional — improves pricing accuracy";
+        SetupHint = setupHint;
+        SetupUrl = setupUrl;
         _secretKey = secretKey;
         _vault = vault;
         _activityLog = activityLog;

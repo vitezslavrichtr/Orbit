@@ -60,8 +60,15 @@ public static class NumericInput
         return true;
     }
 
-    /// <summary>A required non-negative whole number (counts, intervals, liquidity).</summary>
-    public static bool TryParseCount(string? input, out int value, out string error)
+    /// <summary>
+    /// A required non-negative whole number (counts, intervals, liquidity).
+    ///
+    /// <paramref name="minimum"/> raises the floor above zero for fields where 0 is syntactically
+    /// valid but silently disables the feature — the purchase-per-scan/per-day caps are the case
+    /// this exists for, since 0 there makes the scan loop skip every candidate forever while the
+    /// save still reports success.
+    /// </summary>
+    public static bool TryParseCount(string? input, out int value, out string error, int minimum = 0)
     {
         value = 0;
         var text = input?.Trim() ?? "";
@@ -73,6 +80,7 @@ public static class NumericInput
             return false;
         }
         if (parsed < 0) { error = "Can't be negative."; return false; }
+        if (parsed < minimum) { error = $"Enter a whole number of at least {minimum}."; return false; }
         value = parsed;
         error = "";
         return true;

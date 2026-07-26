@@ -421,9 +421,12 @@
                         <TextBlock Text="Scan" Style="{StaticResource KickerStyle}" />
                         <TextBlock Text="SCAN INTERVAL (SECONDS)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding ScanIntervalSeconds, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
-                        <TextBlock Text="MAX PURCHASES PER SCAN" Style="{StaticResource FieldLabelStyle}" />
+                        <!-- "(MIN 1)" is load-bearing, not decoration: 0 is a whole number the field
+                             would otherwise accept, and it silently stops Orbit buying anything at
+                             all. Save rejects it too — this just heads off the mistake. -->
+                        <TextBlock Text="MAX PURCHASES PER SCAN (MIN 1)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding MaxPurchasesPerScan, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
-                        <TextBlock Text="MAX PURCHASES PER DAY" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBlock Text="MAX PURCHASES PER DAY (MIN 1)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding MaxPurchasesPerDay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
                         <TextBlock Text="DISPLAY CURRENCY" Style="{StaticResource FieldLabelStyle}" />
                         <ComboBox ItemsSource="{Binding SupportedCurrencies}" SelectedItem="{Binding DisplayCurrency}"
@@ -506,14 +509,18 @@
                                 <TextBox Text="{Binding MinProfitPercent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="MAX PURCHASE PRICE (USD)" Style="{StaticResource FieldLabelStyle}" />
+                                <!-- The two spend caps are the only OPTIONAL fields here, and blank
+                                     means "no ceiling at all" rather than "use a default" — say so on
+                                     the control, because clearing one of these to start over quietly
+                                     removes the limit on how much real money Orbit may spend. -->
+                                <TextBlock Text="MAX PURCHASE PRICE (USD, BLANK = NO CAP)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxPurchasePrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                         </Grid>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MAX DAILY SPEND (USD)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MAX DAILY SPEND (USD, BLANK = NO CAP)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxDailySpend, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -525,6 +532,11 @@
                             <TextBlock Text="MIN HISTORICAL SALES" Style="{StaticResource FieldLabelStyle}" />
                             <TextBox Text="{Binding MinHistoricalSales, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                         </StackPanel>
+                        <!-- Blank and 0 look alike in an empty-ish field but mean opposite things on
+                             the two spend caps, and getting them the wrong way round is expensive in
+                             either direction. -->
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,12,0,0"
+                                   Text="On the two spend caps, blank means no ceiling and 0 is a real cap of zero that blocks every purchase. Save tells you if a cap ends up unlimited." />
                     </StackPanel>
                 </Border>
 

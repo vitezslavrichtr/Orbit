@@ -74,6 +74,23 @@ public partial class DashboardViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(FeedEmptyMessage))]
     [ObservableProperty] private bool _emergencyStopActive;
 
+    /// <summary>
+    /// Whether the PERSISTED trade mode is Live — the single highest-stakes fact in the app, and it
+    /// used to appear nowhere on the page that actually arms the scanner (only on Settings › Safety
+    /// and the Portfolio header). Drives the badge above the Start button so "will this spend real
+    /// money?" is answerable at a glance, in both directions: a user who forgot they enabled Live,
+    /// and a user who thinks they're Live but is still paper-trading.
+    /// </summary>
+    [NotifyPropertyChangedFor(nameof(TradeModeLabel))]
+    [NotifyPropertyChangedFor(nameof(TradeModeTooltip))]
+    [ObservableProperty] private bool _isLiveMode;
+
+    public string TradeModeLabel => IsLiveMode ? "LIVE · REAL MONEY" : "SIMULATION · PAPER";
+
+    public string TradeModeTooltip => IsLiveMode
+        ? "Live mode: matching purchases spend real money on CSFloat, under your safety limits. Change it in Settings › Safety."
+        : "Simulation mode: purchases are recorded as paper trades and no real money moves. Change it in Settings › Safety.";
+
     // Real KPIs (were placeholder / expected-profit before).
     [ObservableProperty] private string _todayProfitLabel = "—";
     [ObservableProperty] private decimal _todayProfit;
@@ -111,13 +128,19 @@ public partial class DashboardViewModel : ObservableObject
         _scanEngine.PurchaseOccurred += OnPurchaseOccurred;
         _scanEngine.RunningStateChanged += OnRunningStateChanged;
         // Otherwise, changing the currency from Settings' own dropdown would leave this pill
-        // showing the stale value until the app restarted.
-        _settingsService.SettingsChanged += (_, _) => _dispatcher.BeginInvoke(() => Currency = _settingsService.ScanSettings.DisplayCurrency);
+        // showing the stale value until the app restarted. The trade-mode badge rides the same
+        // event so flipping Live on the Safety tab is reflected here without a restart.
+        _settingsService.SettingsChanged += (_, _) => _dispatcher.BeginInvoke(() =>
+        {
+            Currency = _settingsService.ScanSettings.DisplayCurrency;
+            IsLiveMode = _settingsService.SafetySettings.TradeMode == TradeMode.Live;
+        });
         // Money labels are converted at render time, so new rates must re-render them.
         _fx.RatesChanged += (_, _) => _dispatcher.BeginInvoke(() => { _ = RefreshRealizedAsync(); _ = RefreshPortfolioKpisAsync(); });
 
         Currency = _settingsService.ScanSettings.DisplayCurrency;
         EmergencyStopActive = _settingsService.SafetySettings.EmergencyStop;
+        IsLiveMode = _settingsService.SafetySettings.TradeMode == TradeMode.Live;
     }
 
     public async Task InitializeAsync() => await RefreshAsync();
@@ -128,6 +151,9 @@ public partial class DashboardViewModel : ObservableObject
     public async Task RefreshAsync()
     {
         ShowMissingKeyBanner = !_vault.HasSecret(CredentialKeys.CSFloatApiKey);
+        // Re-read on every navigation back here as well as on SettingsChanged: this badge is the
+        // user's answer to "is real money at risk right now", so it must never be able to go stale.
+        IsLiveMode = _settingsService.SafetySettings.TradeMode == TradeMode.Live;
         await RefreshRealizedAsync();
         await RefreshPortfolioKpisAsync();
         await RefreshPendingApprovalsAsync();

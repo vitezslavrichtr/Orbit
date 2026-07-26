@@ -111,9 +111,15 @@
                                     <TextBlock Text="Welcome to Orbit — let's get you set up" FontSize="14.24"
                                                FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
                                                Foreground="{StaticResource TextPrimaryBrush}" />
-                                    <TextBlock Text="1. Add a CSFloat API key — Orbit can't scan or buy without it."
-                                               FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                               Foreground="{StaticResource TextMutedBrush}" Margin="0,3,0,0" />
+                                    <!-- Says where the key COMES FROM, not just that one is needed:
+                                         this is the only hard blocker between a fresh install and a
+                                         first scan, and "add a CSFloat API key" is not actionable to
+                                         anyone who doesn't already know CSFloat has one. -->
+                                    <TextBlock FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                               Foreground="{StaticResource TextMutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap">
+                                        1. Add a CSFloat API key — Orbit can't scan or buy without it. Generate one in your
+                                        account settings at csfloat.com, then paste it in and press Test Connection.
+                                    </TextBlock>
                                 </StackPanel>
                                 <Button Grid.Column="1" Content="Add key" Style="{StaticResource PrimaryButtonStyle}"
                                         VerticalAlignment="Center" Command="{Binding GoToApiSetupCommand}" />
@@ -207,7 +213,37 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
+                    <!--
+                        Trade-mode badge, right-aligned opposite the currency pill. This column also
+                        holds the Start button, so the question "is this about to spend real money?"
+                        is answered in the same glance as the decision to arm it — previously the mode
+                        appeared only on Settings › Safety and the Portfolio header, i.e. nowhere near
+                        the control that starts buying.
+
+                        Live is a FILLED red pill with near-black text rather than the outlined style
+                        used for the Settings role badges: this is a state indicator that has to be
+                        unmissable, and DangerRed behind TextPrimary would only reach ~3.4:1 (under
+                        WCAG AA for 11px text) whereas behind AppBackground it clears 4.8:1.
+                    -->
+                    <Border Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="6"
+                            Padding="8,3" BorderThickness="1" ToolTip="{Binding TradeModeTooltip}"
+                            Background="{StaticResource DangerRedBrush}" BorderBrush="{StaticResource DangerRedBrush}"
+                            Visibility="{Binding IsLiveMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding TradeModeLabel}" FontSize="{StaticResource FontSizeLabel}"
+                                   FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                   Foreground="{StaticResource AppBackgroundBrush}" />
+                    </Border>
+                    <Border Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="6"
+                            Padding="8,3" BorderThickness="1" ToolTip="{Binding TradeModeTooltip}"
+                            Background="Transparent" BorderBrush="{StaticResource TextMutedBrush}"
+                            Visibility="{Binding IsLiveMode, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding TradeModeLabel}" FontSize="{StaticResource FontSizeLabel}"
+                                   FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                    </Border>
+
                     <StackPanel Grid.Row="0" x:Name="CurrencyPill" Orientation="Horizontal" Cursor="Hand"
+                                HorizontalAlignment="Left"
                                 AutomationProperties.Name="Change display currency">
                         <StackPanel.InputBindings>
                             <MouseBinding MouseAction="LeftClick" Command="{Binding ToggleCurrencyPickerCommand}" />

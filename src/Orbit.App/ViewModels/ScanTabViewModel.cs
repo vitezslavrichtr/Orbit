@@ -82,10 +82,14 @@ public partial class ScanTabViewModel : ObservableObject
         // purchase caps with different numbers and told them it worked.
         if (!NumericInput.TryParseCount(ScanIntervalSeconds, out var sec, out var e))
         { Fail($"Scan interval: {e}"); return; }
-        if (!NumericInput.TryParseCount(MaxPurchasesPerScan, out var mps, out e))
-        { Fail($"Max purchases per scan: {e}"); return; }
-        if (!NumericInput.TryParseCount(MaxPurchasesPerDay, out var mpd, out e))
-        { Fail($"Max purchases per day: {e}"); return; }
+        // minimum: 1 — a 0 in either cap parses fine but makes the scan loop skip EVERY candidate
+        // (`purchasesThisScan >= 0` is always true), so Orbit would scan forever and never buy while
+        // still reporting "Saved." Nothing else in the app could explain that, so reject it here and
+        // point at the control that actually means "stop buying".
+        if (!NumericInput.TryParseCount(MaxPurchasesPerScan, out var mps, out e, minimum: 1))
+        { Fail($"Max purchases per scan: {e} At 0, Orbit would scan but never buy — use the Emergency Stop to pause buying."); return; }
+        if (!NumericInput.TryParseCount(MaxPurchasesPerDay, out var mpd, out e, minimum: 1))
+        { Fail($"Max purchases per day: {e} At 0, Orbit would scan but never buy — use the Emergency Stop to pause buying."); return; }
 
         // The 5s floor protects the marketplace rate limits; say so instead of clamping silently.
         var clampedInterval = Math.Max(5, sec);
