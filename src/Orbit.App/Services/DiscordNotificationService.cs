@@ -121,7 +121,7 @@ public sealed class DiscordNotificationService(
     // raw USD decimals, so passing a non-USD symbol here would label dollars with the wrong unit —
     // the exact defect FX conversion was added to remove. USD until conversion is threaded through
     // the formatter itself.
-    private static string CurrentCurrencySymbol() => DiscordEmbedFormatter.CurrencySymbol("USD");
+    private static string CurrentCurrencySymbol() => Currency.Symbol("USD");
 
     private async Task DispatchWebhookAsync(EmbedContent content)
     {

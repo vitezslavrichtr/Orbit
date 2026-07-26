@@ -33,7 +33,7 @@ public partial class ScanTabViewModel : ObservableObject
     [ObservableProperty] private string _saveStatus = "";
     [ObservableProperty] private bool _saveStatusIsError;
 
-    public IReadOnlyList<string> SupportedCurrencies => DiscordEmbedFormatter.SupportedCurrencies;
+    public IReadOnlyList<string> SupportedCurrencies => Currency.Supported;
 
     public ScanTabViewModel(AppSettingsService settingsService)
     {
@@ -77,10 +77,6 @@ public partial class ScanTabViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        // Notifications and Discord settings are owned by the Profile page — carry EVERY one of
-        // those fields through unchanged. Omitting any one of them silently reverts it to its
-        // ScanSettings default the next time this tab is saved (this has already bitten the
-        // Discord fields once — see the commit history — so this list must stay exhaustive).
         // Validate before saving. These used to fall back to the factory defaults (30s / 1 / 5) on
         // anything unparseable and STILL report "Saved." — so a typo silently replaced the user's
         // purchase caps with different numbers and told them it worked.
@@ -95,30 +91,15 @@ public partial class ScanTabViewModel : ObservableObject
         var clampedInterval = Math.Max(5, sec);
         var intervalNote = clampedInterval != sec ? $" Scan interval raised to the {clampedInterval}s minimum." : "";
 
-        var existing = _settingsService.ScanSettings;
-        var settings = new ScanSettings
+        // Only the fields this tab owns. Everything else (notifications, all the Discord settings)
+        // carries through automatically via `with` — it used to be a hand-written 16-line copy that
+        // silently reset any field someone forgot to list, which shipped as a bug once already.
+        var settings = _settingsService.ScanSettings with
         {
             ScanInterval = TimeSpan.FromSeconds(clampedInterval),
             MaxPurchasesPerScan = mps,
             MaxPurchasesPerDay = mpd,
             DisplayCurrency = string.IsNullOrWhiteSpace(DisplayCurrency) ? "USD" : DisplayCurrency.ToUpperInvariant(),
-            // Not editable on this tab — carry through so it isn't reset to its default on every save.
-            SalesHistoryWindowDays = existing.SalesHistoryWindowDays,
-            DesktopNotifications = existing.DesktopNotifications,
-            SoundAlerts = existing.SoundAlerts,
-            NotifyOnMatch = existing.NotifyOnMatch,
-            DiscordNotificationsEnabled = existing.DiscordNotificationsEnabled,
-            DiscordDmEnabled = existing.DiscordDmEnabled,
-            DiscordUserId = existing.DiscordUserId,
-            DiscordNotifyApprovalNeeded = existing.DiscordNotifyApprovalNeeded,
-            DiscordNotifyPurchaseCompleted = existing.DiscordNotifyPurchaseCompleted,
-            DiscordNotifyPurchaseFailed = existing.DiscordNotifyPurchaseFailed,
-            DiscordNotifyWatchlist = existing.DiscordNotifyWatchlist,
-            DiscordNotifyApiError = existing.DiscordNotifyApiError,
-            DiscordApprovalTimeoutMinutes = existing.DiscordApprovalTimeoutMinutes,
-            DiscordDailySummaryEnabled = existing.DiscordDailySummaryEnabled,
-            DiscordHeartbeatEnabled = existing.DiscordHeartbeatEnabled,
-            DiscordHeartbeatIntervalMinutes = existing.DiscordHeartbeatIntervalMinutes,
         };
 
         await _settingsService.SaveScanSettingsAsync(settings);

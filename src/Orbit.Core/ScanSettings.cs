@@ -1,6 +1,19 @@
 namespace Orbit.Core;
 
-public sealed class ScanSettings
+/// <summary>
+/// A RECORD, not a class, specifically so callers can use `existing with { Changed = x }`.
+///
+/// Most of this type belongs to the Profile page (Discord + notification preferences) while a few
+/// properties belong to the Scan tab, yet it persists as ONE JSON blob — so any partial update has
+/// to reproduce every other property. When that was done by hand, omitting a single line silently
+/// reset that setting to its default on the next save (this shipped once already, against the
+/// Discord fields). `with` makes carry-through automatic and structural rather than a rule someone
+/// has to remember, so adding a property here can no longer create a silent-reset bug elsewhere.
+///
+/// Properties stay `init`-only: instances remain immutable, and System.Text.Json round-trips them
+/// exactly as before, so persisted settings are unaffected.
+/// </summary>
+public sealed record ScanSettings
 {
     public TimeSpan ScanInterval { get; init; } = TimeSpan.FromSeconds(30);
     public int MaxPurchasesPerScan { get; init; } = 1;

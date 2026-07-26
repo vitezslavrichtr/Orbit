@@ -218,27 +218,4 @@ public static class DiscordEmbedFormatter
         string.Create(CultureInfo.InvariantCulture, $"{(percent >= 0 ? "+" : "")}{percent:0.#}%");
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max] + "…";
-
-    /// <summary>Every currency Orbit's Display Currency setting accepts, in the order a picker
-    /// should present them — the single source of truth for that list app-wide.</summary>
-    public static readonly string[] SupportedCurrencies = ["CZK", "USD", "EUR", "CHF", "BTC", "ETH", "SOL", "USDT"];
-
-    /// <summary>Shared by every Discord surface (webhook payloads, bot embeds, slash command
-    /// replies) — and every WPF view model that formats a price — so a price never renders as a
-    /// bare, currency-ambiguous number. GBP is kept even though it's not in
-    /// <see cref="SupportedCurrencies"/> so a value saved before that list existed still formats
-    /// correctly.</summary>
-    public static string CurrencySymbol(string currency) => currency.ToUpperInvariant() switch
-    {
-        "USD" => "$",
-        "EUR" => "€",
-        "GBP" => "£",
-        "CZK" => "Kč ",
-        "CHF" => "CHF ",
-        "BTC" => "₿",
-        "ETH" => "Ξ",
-        "SOL" => "◎",
-        "USDT" => "₮",
-        _ => "",
-    };
 }

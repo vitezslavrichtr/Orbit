@@ -47,7 +47,7 @@ public sealed class FxRateService(
 
     /// <summary>The symbol actually being rendered — USD's when falling back.</summary>
     public string DisplaySymbol =>
-        DiscordEmbedFormatter.CurrencySymbol(IsFallingBackToUsd ? "USD" : DisplayCurrency);
+        Currency.Symbol(IsFallingBackToUsd ? "USD" : DisplayCurrency);
 
     /// <summary>
     /// Converts a USD amount to the display currency and formats it with the right symbol and
@@ -58,9 +58,9 @@ public sealed class FxRateService(
         var currency = DisplayCurrency;
         if (_rates.TryConvertFromUsd(usdAmount, currency, out var converted))
         {
-            return FxRates.Format(converted, currency, DiscordEmbedFormatter.CurrencySymbol(currency), signed);
+            return FxRates.Format(converted, currency, Currency.Symbol(currency), signed);
         }
-        return FxRates.Format(usdAmount, "USD", DiscordEmbedFormatter.CurrencySymbol("USD"), signed);
+        return FxRates.Format(usdAmount, "USD", Currency.Symbol("USD"), signed);
     }
 
     /// <summary>Suffix form ("24.13€") for the Dashboard tiles. Same conversion + USD fallback as
@@ -70,9 +70,9 @@ public sealed class FxRateService(
         var currency = DisplayCurrency;
         if (_rates.TryConvertFromUsd(usdAmount, currency, out var converted))
         {
-            return FxRates.FormatSuffix(converted, currency, DiscordEmbedFormatter.CurrencySymbol(currency), signed);
+            return FxRates.FormatSuffix(converted, currency, Currency.Symbol(currency), signed);
         }
-        return FxRates.FormatSuffix(usdAmount, "USD", DiscordEmbedFormatter.CurrencySymbol("USD"), signed);
+        return FxRates.FormatSuffix(usdAmount, "USD", Currency.Symbol("USD"), signed);
     }
 
     /// <summary>

@@ -539,7 +539,7 @@ public sealed class DiscordBotService : IAsyncDisposable
                 if (State != DiscordConnectionState.Connected) continue;
 
                 var today = await _statisticsService.BuildAsync(StatsPeriod.Today, ct);
-                var symbol = DiscordEmbedFormatter.CurrencySymbol("USD"); // see NotificationCoordinator.CurrencySymbol
+                var symbol = Currency.Symbol("USD"); // see NotificationCoordinator.CurrencySymbol
                 await EnqueueDmAsync(DiscordEmbedFormatter.ForDailySummary(today, symbol));
             }
             catch (OperationCanceledException) { break; }

@@ -247,7 +247,7 @@ public sealed class NotificationCoordinator : IDisposable
     // raw USD decimals, so passing a non-USD symbol here would label dollars with the wrong unit —
     // the exact defect FX conversion was added to remove. USD until conversion is threaded through
     // the formatter itself.
-    private static string CurrencySymbol() => DiscordEmbedFormatter.CurrencySymbol("USD");
+    private static string CurrencySymbol() => Currency.Symbol("USD");
 
     private static string FormatPercent(decimal percent) =>
         $"{(percent >= 0 ? "+" : "")}{percent:0.#}%";

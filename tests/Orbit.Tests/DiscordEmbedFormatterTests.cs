@@ -312,13 +312,13 @@ public class DiscordEmbedFormatterTests
     [InlineData("JPY", "")]
     public void CurrencySymbol_MapsKnownCurrenciesCaseInsensitively(string currency, string expected)
     {
-        Assert.Equal(expected, DiscordEmbedFormatter.CurrencySymbol(currency));
+        Assert.Equal(expected, Currency.Symbol(currency));
     }
 
     [Fact]
     public void SupportedCurrencies_MatchesTheAgreedList()
     {
-        Assert.Equal(["CZK", "USD", "EUR", "CHF", "BTC", "ETH", "SOL", "USDT"], DiscordEmbedFormatter.SupportedCurrencies);
+        Assert.Equal(["CZK", "USD", "EUR", "CHF", "BTC", "ETH", "SOL", "USDT"], Currency.Supported);
     }
 
     [Fact]

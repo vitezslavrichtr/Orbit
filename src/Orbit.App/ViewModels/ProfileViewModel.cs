@@ -157,14 +157,11 @@ public partial class ProfileViewModel : ObservableObject
 
         try
         {
-            var current = _settingsService.ScanSettings;
-            await _settingsService.SaveScanSettingsAsync(new ScanSettings
+            // Only the fields this page owns. The Scan tab's fields (interval, purchase caps,
+            // display currency, sales window) carry through automatically via `with`, so this list
+            // can't silently reset them the way a hand-written copy could.
+            await _settingsService.SaveScanSettingsAsync(_settingsService.ScanSettings with
             {
-                ScanInterval = current.ScanInterval,
-                MaxPurchasesPerScan = current.MaxPurchasesPerScan,
-                MaxPurchasesPerDay = current.MaxPurchasesPerDay,
-                DisplayCurrency = current.DisplayCurrency,
-                SalesHistoryWindowDays = current.SalesHistoryWindowDays,
                 DesktopNotifications = DesktopNotifications,
                 SoundAlerts = SoundAlerts,
                 NotifyOnMatch = NotifyOnMatch,
@@ -416,29 +413,11 @@ public partial class ProfileViewModel : ObservableObject
     /// keeps the "no secrets in the export" promise the UI makes. The webhook URL is no longer a
     /// field here at all — it lives only in the encrypted vault — so it can't reach an export.
     /// </summary>
-    private static ScanSettings StripSecrets(ScanSettings s) => new()
-    {
-        ScanInterval = s.ScanInterval,
-        MaxPurchasesPerScan = s.MaxPurchasesPerScan,
-        MaxPurchasesPerDay = s.MaxPurchasesPerDay,
-        DisplayCurrency = s.DisplayCurrency,
-        SalesHistoryWindowDays = s.SalesHistoryWindowDays,
-        DesktopNotifications = s.DesktopNotifications,
-        SoundAlerts = s.SoundAlerts,
-        NotifyOnMatch = s.NotifyOnMatch,
-        // User id is blanked (an effectively bearer DM-target identifier); every other Discord
-        // preference is exported so an import restores the user's full setup.
-        DiscordNotificationsEnabled = s.DiscordNotificationsEnabled,
-        DiscordDmEnabled = s.DiscordDmEnabled,
-        DiscordUserId = "",
-        DiscordNotifyApprovalNeeded = s.DiscordNotifyApprovalNeeded,
-        DiscordNotifyPurchaseCompleted = s.DiscordNotifyPurchaseCompleted,
-        DiscordNotifyPurchaseFailed = s.DiscordNotifyPurchaseFailed,
-        DiscordNotifyWatchlist = s.DiscordNotifyWatchlist,
-        DiscordNotifyApiError = s.DiscordNotifyApiError,
-        DiscordApprovalTimeoutMinutes = s.DiscordApprovalTimeoutMinutes,
-        DiscordDailySummaryEnabled = s.DiscordDailySummaryEnabled,
-        DiscordHeartbeatEnabled = s.DiscordHeartbeatEnabled,
-        DiscordHeartbeatIntervalMinutes = s.DiscordHeartbeatIntervalMinutes,
-    };
+    /// <summary>
+    /// The user id is blanked (an effectively bearer DM-target identifier); every other preference
+    /// is exported so an import restores the full setup. Expressed as `with` so it states only what
+    /// it REMOVES — the previous hand-written copy had to relist all 20 properties, and forgetting
+    /// one would silently drop that setting from every backup a user ever took.
+    /// </summary>
+    private static ScanSettings StripSecrets(ScanSettings s) => s with { DiscordUserId = "" };
 }

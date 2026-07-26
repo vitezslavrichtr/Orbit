@@ -29,7 +29,7 @@ public partial class DashboardViewModel : ObservableObject
     public event EventHandler? ApiKeySetupRequested;
 
     /// <summary>Every currency the inline picker (opened by clicking the currency pill) offers.</summary>
-    public IReadOnlyList<string> SupportedCurrencies => DiscordEmbedFormatter.SupportedCurrencies;
+    public IReadOnlyList<string> SupportedCurrencies => Orbit.Core.Currency.Supported;
 
     private const int MaxVisibleListings = 5;
 
@@ -395,7 +395,7 @@ public partial class DashboardViewModel : ObservableObject
     /// "24.13€" but "24.13 Kč" / "24.13 CHF".</summary>
     private static string CurrencySymbol(string currency)
     {
-        var symbol = DiscordEmbedFormatter.CurrencySymbol(currency).Trim();
+        var symbol = Orbit.Core.Currency.Symbol(currency).Trim();
         if (symbol.Length == 0) return $" {currency}";
         return symbol.Length > 1 ? $" {symbol}" : symbol;
     }
