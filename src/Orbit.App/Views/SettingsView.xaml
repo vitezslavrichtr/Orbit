@@ -33,6 +33,51 @@
                 </StackPanel>
             </Button>
         </DataTemplate>
+
+        <!--
+            The Filters tab has THREE skin-name inputs — the Skin filter, the Blacklist and the
+            Watchlist — and they were laid out identically: an empty text box under an uppercase
+            label inside the same card. Nothing on screen said which one spends money, which one
+            blocks it, and which one only sends a notification, so the Skin filter and the Watchlist
+            in particular read as the same feature twice.
+
+            Three things now separate them, and all three are load-bearing rather than decoration:
+            a role badge next to the card title, a one-line hint saying what the card does (and
+            whether it needs Save), and a ghost placeholder inside each box so they differ in
+            exactly the state where they used to be indistinguishable — empty.
+        -->
+        <Style x:Key="RoleBadgeStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="RoleBadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeLabel}" />
+            <Setter Property="FontFamily" Value="{StaticResource ManropeExtraBoldFontFamily}" />
+        </Style>
+
+        <!-- One-line "what does this card actually do" line under a card title. -->
+        <Style x:Key="CardHintStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+            <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- Ghost text overlaid on an empty field. Each instance binds Visibility to the same
+             property the TextBox is bound to, so it clears the moment the user types. Not part of
+             FieldTextBoxStyle because that would need a converter reference from Theme/Styles.xaml,
+             which is merged before App.xaml declares the converters and so cannot see them. -->
+        <Style x:Key="FieldPlaceholderStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="11,0,11,0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -136,11 +181,32 @@
                     </StackPanel>
                 </Border>
 
+                <!-- The Skin FILTER: narrows what Orbit evaluates and is allowed to buy. The partial
+                     match is the feature here — "AK-47" meaning "any AK-47" is what makes it useful
+                     for scoping a scan. That is the opposite of the Watchlist further down, which
+                     matches one exact skin and only ever notifies. -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="Skin" Style="{StaticResource KickerStyle}" />
-                        <TextBlock Text="NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
-                        <TextBox Text="{Binding SkinNameContains, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Skin Filter" Style="{StaticResource KickerStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource RoleBadgeStyle}" Background="{StaticResource AccentBlueBrush}"
+                                    BorderBrush="{StaticResource AccentBlueBrush}">
+                                <TextBlock Text="LIMITS BUYING" Style="{StaticResource RoleBadgeTextStyle}"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,0,0,12"
+                                   Text="Restricts which listings Orbit scores and may buy. Needs Save Changes." />
+
+                        <TextBlock Text="NAME CONTAINS &#8212; PARTIAL MATCH" Style="{StaticResource FieldLabelStyle}" />
+                        <Grid>
+                            <TextBox Text="{Binding SkinNameContains, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            <TextBlock Style="{StaticResource FieldPlaceholderStyle}"
+                                       Text="Any part of a name &#8212; &quot;AK-47&quot; keeps every AK-47 skin"
+                                       Visibility="{Binding SkinNameContains, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,6,0,12"
+                                   Text="Empty means every skin. To be alerted about one exact skin without buying it, use the Watchlist below instead." />
 
                         <TextBlock Text="WEAR" Style="{StaticResource FieldLabelStyle}" />
                         <ItemsControl ItemsSource="{Binding Wears}" Margin="0,0,0,12">
@@ -172,14 +238,27 @@
                      scan engine, and take effect immediately — no Save needed. -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="Blacklist" Style="{StaticResource KickerStyle}" />
-                        <TextBlock Text="SKIN NAME OR ASSET ID (APPLIES IMMEDIATELY)" Style="{StaticResource FieldLabelStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Blacklist" Style="{StaticResource KickerStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource RoleBadgeStyle}" Background="Transparent"
+                                    BorderBrush="{StaticResource DangerRedBrush}">
+                                <TextBlock Text="BLOCKS BUYING" Style="{StaticResource RoleBadgeTextStyle}"
+                                           Foreground="{StaticResource DangerRedBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,0,0,12"
+                                   Text="Orbit skips these outright &#8212; never scored, never bought. Applies immediately, no Save needed." />
+
+                        <TextBlock Text="SKIN NAME OR ASSET ID" Style="{StaticResource FieldLabelStyle}" />
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="BlacklistInputBox" Grid.Column="0"
                                      Text="{Binding BlacklistSearch.Query, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            <TextBlock Grid.Column="0" Style="{StaticResource FieldPlaceholderStyle}"
+                                       Text="Pick a skin, or paste a single asset id"
+                                       Visibility="{Binding BlacklistSearch.Query, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}" />
                             <Button Grid.Column="2" Content="Add" Style="{StaticResource GhostButtonStyle}" Command="{Binding AddBlacklistEntryCommand}" />
 
                             <!-- Skin-name autocomplete: icon + full name, click to fill the input.
@@ -223,10 +302,16 @@
                      same as Blacklist above. -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="Watchlist" Style="{StaticResource KickerStyle}" />
-                        <TextBlock Text="Get alerted when a listing matches a watched skin and thresholds (applies immediately)."
-                                   FontSize="{StaticResource FontSizeCaption}" Foreground="{StaticResource TextMutedBrush}"
-                                   TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Watchlist" Style="{StaticResource KickerStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource RoleBadgeStyle}" Background="Transparent"
+                                    BorderBrush="{StaticResource TextMutedBrush}">
+                                <TextBlock Text="ALERTS ONLY &#183; NEVER BUYS" Style="{StaticResource RoleBadgeTextStyle}"
+                                           Foreground="{StaticResource TextMutedBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,0,0,12"
+                                   Text="Notifies you on desktop and Discord when a listing matches one exact skin plus your thresholds. It never buys, and it still alerts on listings the Skin Filter above rejected. Applies immediately, no Save needed." />
 
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -239,11 +324,16 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="SKIN (PICK FROM LIST)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="SKIN &#8212; EXACT, FROM THE LIST" Style="{StaticResource FieldLabelStyle}" />
                                 <!-- Same catalog-backed picker as the Blacklist: one behaviour
                                      (SkinSearchViewModel), one row template. Leave empty to watch any skin. -->
-                                <TextBox x:Name="WatchSkinInputBox" Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}"
-                                         Text="{Binding WatchSearch.Query, UpdateSourceTrigger=PropertyChanged}" />
+                                <Grid Margin="0,4,0,0">
+                                    <TextBox x:Name="WatchSkinInputBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             Text="{Binding WatchSearch.Query, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource FieldPlaceholderStyle}"
+                                               Text="Type to search, then click a skin"
+                                               Visibility="{Binding WatchSearch.Query, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}" />
+                                </Grid>
                                 <Popup IsOpen="{Binding WatchSearch.IsOpen, Mode=TwoWay}" StaysOpen="False"
                                        PlacementTarget="{Binding ElementName=WatchSkinInputBox}" Placement="Bottom"
                                        VerticalOffset="4" AllowsTransparency="True" MinWidth="320"
