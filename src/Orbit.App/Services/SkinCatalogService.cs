@@ -31,6 +31,29 @@ public sealed class SkinCatalogService(ILogger<SkinCatalogService> logger)
     public void EnsureLoading() => _loadTask ??= LoadAsync();
 
     /// <summary>
+    /// True once the catalog actually holds entries. Callers that VALIDATE a name against the
+    /// catalog must check this first: offline (or before the load finishes) the catalog is empty, and
+    /// rejecting every name in that state would make the feature unusable rather than merely
+    /// unassisted.
+    /// </summary>
+    public bool IsLoaded => _entries.Count > 0;
+
+    /// <summary>
+    /// Exact (case-insensitive) lookup, so a caller can confirm a typed/selected name is a real
+    /// catalog skin and recover its icon. Returns null when the name isn't a catalog entry.
+    /// </summary>
+    public SkinCatalogEntry? Find(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var trimmed = name.Trim();
+        foreach (var (entry, _) in _entries)
+        {
+            if (string.Equals(entry.Name, trimmed, StringComparison.OrdinalIgnoreCase)) return entry;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Space/dash-insensitive substring search ("hyperbeast" finds "AWP | Hyper Beast").
     /// Earlier matches rank first, shorter names break ties.
     /// </summary>

@@ -118,7 +118,13 @@ public sealed class SettingEntity
 public sealed class WatchlistEntity
 {
     public int Id { get; set; }
+    /// <summary>Exact skin name in the same "Weapon | Pattern" form as Listing.SkinName and the skin
+    /// catalog — picked from the autocomplete, not a free-form substring. Empty means "any skin".</summary>
     public string SkinName { get; set; } = "";
+    /// <summary>Icon captured when the skin was picked, so the row renders its thumbnail without
+    /// depending on the catalog being loaded (or reachable) later — same reasoning as
+    /// PurchaseEntity.IconUrl. Null for an "any skin" watch or a pre-existing entry.</summary>
+    public string? IconUrl { get; set; }
     public decimal? MaxPrice { get; set; }
     public double? MaxFloat { get; set; }
     public decimal? MinProfitPercent { get; set; }

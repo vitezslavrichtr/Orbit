@@ -6,6 +6,35 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:SettingsViewModel}">
+    <UserControl.Resources>
+        <!-- One suggestion row (icon + full skin name) for the catalog autocomplete, defined once
+             and used by BOTH the Blacklist and the Watchlist picker. The hosting ItemsControl sets
+             its DataContext to a SkinSearchViewModel, so SelectCommand below resolves against
+             whichever picker is open. -->
+        <DataTemplate x:Key="SkinSuggestionItemTemplate">
+            <Button Cursor="Hand"
+                    Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                    CommandParameter="{Binding}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="8,5">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#2A2B2D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="{Binding Image}" Width="44" Height="33" Stretch="Uniform" Margin="0,0,10,0" />
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -150,43 +179,20 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="BlacklistInputBox" Grid.Column="0"
-                                     Text="{Binding NewBlacklistEntry, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                                     Text="{Binding BlacklistSearch.Query, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             <Button Grid.Column="2" Content="Add" Style="{StaticResource GhostButtonStyle}" Command="{Binding AddBlacklistEntryCommand}" />
 
                             <!-- Skin-name autocomplete: icon + full name, click to fill the input.
-                                 Space-insensitive ("hyperbeast" finds "AWP | Hyper Beast"). -->
-                            <Popup IsOpen="{Binding IsSuggestionsOpen, Mode=TwoWay}" StaysOpen="False"
+                                 Space-insensitive ("hyperbeast" finds "AWP | Hyper Beast"). Row markup
+                                 is the shared SkinSuggestionItemTemplate — the Watchlist uses the same. -->
+                            <Popup IsOpen="{Binding BlacklistSearch.IsOpen, Mode=TwoWay}" StaysOpen="False"
                                    PlacementTarget="{Binding ElementName=BlacklistInputBox}" Placement="Bottom"
                                    VerticalOffset="4" AllowsTransparency="True"
                                    Width="{Binding ActualWidth, ElementName=BlacklistInputBox}">
                                 <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="#2F3033" BorderThickness="1"
                                         CornerRadius="10" Padding="4">
-                                    <ItemsControl ItemsSource="{Binding BlacklistSuggestions}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Button Cursor="Hand"
-                                                        Command="{Binding DataContext.SelectSuggestionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                        CommandParameter="{Binding}">
-                                                    <Button.Template>
-                                                        <ControlTemplate TargetType="Button">
-                                                            <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="8,5">
-                                                                <ContentPresenter />
-                                                            </Border>
-                                                            <ControlTemplate.Triggers>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter TargetName="Bg" Property="Background" Value="#2A2B2D" />
-                                                                </Trigger>
-                                                            </ControlTemplate.Triggers>
-                                                        </ControlTemplate>
-                                                    </Button.Template>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Image Source="{Binding Image}" Width="44" Height="33" Stretch="Uniform" Margin="0,0,10,0" />
-                                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                                                    </StackPanel>
-                                                </Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                    <ItemsControl DataContext="{Binding BlacklistSearch}" ItemsSource="{Binding Suggestions}"
+                                                  ItemTemplate="{StaticResource SkinSuggestionItemTemplate}" />
                                 </Border>
                             </Popup>
                         </Grid>
@@ -233,8 +239,21 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="SKIN NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding WatchSkinNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="SKIN (PICK FROM LIST)" Style="{StaticResource FieldLabelStyle}" />
+                                <!-- Same catalog-backed picker as the Blacklist: one behaviour
+                                     (SkinSearchViewModel), one row template. Leave empty to watch any skin. -->
+                                <TextBox x:Name="WatchSkinInputBox" Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}"
+                                         Text="{Binding WatchSearch.Query, UpdateSourceTrigger=PropertyChanged}" />
+                                <Popup IsOpen="{Binding WatchSearch.IsOpen, Mode=TwoWay}" StaysOpen="False"
+                                       PlacementTarget="{Binding ElementName=WatchSkinInputBox}" Placement="Bottom"
+                                       VerticalOffset="4" AllowsTransparency="True" MinWidth="320"
+                                       Width="{Binding ActualWidth, ElementName=WatchSkinInputBox}">
+                                    <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="#2F3033" BorderThickness="1"
+                                            CornerRadius="10" Padding="4">
+                                        <ItemsControl DataContext="{Binding WatchSearch}" ItemsSource="{Binding Suggestions}"
+                                                      ItemTemplate="{StaticResource SkinSuggestionItemTemplate}" />
+                                    </Border>
+                                </Popup>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
@@ -261,18 +280,29 @@
                                 <DataTemplate DataType="vm:WatchlistRow">
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
+                                        <!-- Icon captured when the skin was picked; collapsed for an
+                                             "any skin" watch or an entry saved before icons existed. -->
+                                        <Image Grid.Column="0" Source="{Binding IconUrl}" Width="44" Height="33" Stretch="Uniform"
+                                               VerticalAlignment="Center" Margin="0,0,10,0"
+                                               Visibility="{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding SkinName}" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding ThresholdsLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,2,0,0" />
                                             <TextBlock Text="{Binding LastAlertedLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,1,0,0" />
+                                            <!-- An entry left over from the old free-form "contains"
+                                                 field can never match now that matching is exact. Say
+                                                 so rather than let it sit here silently never firing. -->
+                                            <TextBlock Text="{Binding UnmatchableHint}" Foreground="{StaticResource StatTrakOrangeBrush}"
+                                                       FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                       Visibility="{Binding NameIsUnmatchable, Converter={StaticResource BoolToVisibilityConverter}}" />
                                         </StackPanel>
-                                        <Button Grid.Column="1" Margin="0,0,8,0" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                        <Button Grid.Column="2" Margin="0,0,8,0" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
                                                 Content="{Binding Enabled, Converter={StaticResource EnabledPausedConverter}}"
                                                 Command="{Binding DataContext.ToggleWatchEnabledCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding Id}" />
-                                        <Button Grid.Column="2" Content="Remove" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                        <Button Grid.Column="3" Content="Remove" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
                                                 Command="{Binding DataContext.DeleteWatchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding Id}" />
                                     </Grid>

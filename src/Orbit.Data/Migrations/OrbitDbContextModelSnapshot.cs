@@ -299,6 +299,9 @@ namespace Orbit.Data.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("IconUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("LastAlertedAtUtc")
                         .HasColumnType("TEXT");
 

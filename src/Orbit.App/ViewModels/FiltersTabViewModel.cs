@@ -33,11 +33,19 @@ public sealed class MarketplaceOption(Marketplace marketplace) : ObservableObjec
 }
 
 /// <summary>One watchlist entry as shown in the Watchlist card, next to Blacklist.</summary>
-public sealed class WatchlistRow(WatchlistEntity entity)
+/// <param name="nameIsUnmatchable">True when this entry's skin name is not a real catalog skin, so
+/// exact matching can never fire it. Applies to entries saved under the old free-form "contains"
+/// field (e.g. just "AK-47"): they look fine in the list but would silently never alert, so the row
+/// says so instead of leaving the user waiting for an alert that can't come.</param>
+public sealed class WatchlistRow(WatchlistEntity entity, bool nameIsUnmatchable = false)
 {
     public int Id => entity.Id;
     public bool Enabled => entity.Enabled;
     public string SkinName => string.IsNullOrWhiteSpace(entity.SkinName) ? "(any skin)" : entity.SkinName;
+    public string? IconUrl => entity.IconUrl;
+    public bool HasIcon => !string.IsNullOrWhiteSpace(entity.IconUrl);
+    public bool NameIsUnmatchable { get; } = nameIsUnmatchable;
+    public string UnmatchableHint => "Not a recognised skin — remove and re-add it from the dropdown.";
 
     public string ThresholdsLabel
     {
@@ -62,16 +70,18 @@ public partial class FiltersTabViewModel : ObservableObject
     private readonly BlacklistRepository _blacklist;
     private readonly WatchlistRepository _watchlist;
     private readonly SkinCatalogService _skinCatalog;
-    private bool _suppressSuggestions;
+
+    /// <summary>The Blacklist and Watchlist skin pickers: the same component, two instances. The
+    /// autocomplete behaviour lives once in SkinSearchViewModel and its dropdown markup once in
+    /// SettingsView's SkinSuggestionItemTemplate, so the two pickers can't drift apart.</summary>
+    public SkinSearchViewModel BlacklistSearch { get; }
+    public SkinSearchViewModel WatchSearch { get; }
 
     public ObservableCollection<BlacklistEntryDisplay> BlacklistEntries { get; } = [];
     public ObservableCollection<string> PresetNames { get; } = [];
-    public ObservableCollection<SkinCatalogEntry> BlacklistSuggestions { get; } = [];
     public ObservableCollection<WatchlistRow> WatchlistEntries { get; } = [];
 
-    [ObservableProperty] private string _newBlacklistEntry = "";
     [ObservableProperty] private string _newPresetName = "";
-    [ObservableProperty] private bool _isSuggestionsOpen;
 
     [ObservableProperty] private string? _minPrice;
     [ObservableProperty] private string? _maxPrice;
@@ -82,8 +92,7 @@ public partial class FiltersTabViewModel : ObservableObject
     [ObservableProperty] private string _saveStatus = "";
     [ObservableProperty] private bool _saveStatusIsError;
 
-    // Watchlist add form.
-    [ObservableProperty] private string _watchSkinNameInput = "";
+    // Watchlist add form. The skin itself comes from WatchSearch (catalog-backed), not a text field.
     [ObservableProperty] private string _watchMaxPriceInput = "";
     [ObservableProperty] private string _watchMaxFloatInput = "";
     [ObservableProperty] private string _watchMinProfitInput = "";
@@ -111,6 +120,8 @@ public partial class FiltersTabViewModel : ObservableObject
         _watchlist = watchlist;
         _skinCatalog = skinCatalog;
         _skinCatalog.EnsureLoading();
+        BlacklistSearch = new SkinSearchViewModel(skinCatalog);
+        WatchSearch = new SkinSearchViewModel(skinCatalog);
         // The wear/marketplace chips are user edits too, but they're child objects — a filter
         // reload would silently reset them along with the text fields, so treat any change to them
         // as an unsaved edit (unless we're the ones loading).
@@ -189,39 +200,15 @@ public partial class FiltersTabViewModel : ObservableObject
         });
     }
 
-    /// <summary>Live autocomplete against the skin catalog as the user types.</summary>
-    partial void OnNewBlacklistEntryChanged(string value)
-    {
-        if (_suppressSuggestions) return;
-
-        var results = _skinCatalog.Search(value.Trim());
-        BlacklistSuggestions.Clear();
-        foreach (var r in results) BlacklistSuggestions.Add(r);
-        IsSuggestionsOpen = BlacklistSuggestions.Count > 0;
-    }
-
-    [RelayCommand]
-    private void SelectSuggestion(SkinCatalogEntry entry)
-    {
-        // Fill the input without re-triggering the dropdown for the exact match.
-        _suppressSuggestions = true;
-        NewBlacklistEntry = entry.Name;
-        _suppressSuggestions = false;
-        IsSuggestionsOpen = false;
-        BlacklistSuggestions.Clear();
-    }
-
     [RelayCommand]
     private async Task AddBlacklistEntryAsync()
     {
-        var value = NewBlacklistEntry.Trim();
+        // Free text stays valid here: the blacklist deliberately also accepts a raw asset id, so it
+        // can't require a catalog match the way the watchlist picker does.
+        var value = BlacklistSearch.Query.Trim();
         if (value.Length == 0) return;
         await _blacklist.AddAsync(value, reason: null);
-        _suppressSuggestions = true;
-        NewBlacklistEntry = "";
-        _suppressSuggestions = false;
-        IsSuggestionsOpen = false;
-        BlacklistSuggestions.Clear();
+        BlacklistSearch.Clear();
         await RefreshBlacklistAsync();
     }
 
@@ -238,7 +225,7 @@ public partial class FiltersTabViewModel : ObservableObject
         System.Windows.Application.Current.Dispatcher.Invoke(() =>
         {
             WatchlistEntries.Clear();
-            foreach (var e in all) WatchlistEntries.Add(new WatchlistRow(e));
+            foreach (var e in all) WatchlistEntries.Add(new WatchlistRow(e, IsUnmatchable(e.SkinName)));
             HasWatchlistEntries = WatchlistEntries.Count > 0;
         });
     }
@@ -246,15 +233,32 @@ public partial class FiltersTabViewModel : ObservableObject
     [RelayCommand]
     private async Task AddWatchAsync()
     {
-        // Require at least a skin name or one threshold, so an empty form can't create a
+        var typedSkin = WatchSearch.Query.Trim();
+
+        // Require at least a skin or one threshold, so an empty form can't create a
         // match-everything alert by accident.
-        if (string.IsNullOrWhiteSpace(WatchSkinNameInput)
+        if (typedSkin.Length == 0
             && string.IsNullOrWhiteSpace(WatchMaxPriceInput)
             && string.IsNullOrWhiteSpace(WatchMaxFloatInput)
             && string.IsNullOrWhiteSpace(WatchMinProfitInput))
         {
-            WatchAddError = "Enter a skin name or at least one threshold.";
+            WatchAddError = "Pick a skin or set at least one threshold.";
             return;
+        }
+
+        // The watched name must be a REAL catalog skin, because matching is now exact — a typo would
+        // otherwise save an entry that can never fire. Skipped when the catalog isn't loaded
+        // (offline/first run), since rejecting everything then would make the feature unusable;
+        // in that case the name is taken as typed, exactly as before.
+        SkinCatalogEntry? resolved = null;
+        if (typedSkin.Length > 0 && WatchSearch.CanValidate)
+        {
+            resolved = WatchSearch.Resolve();
+            if (resolved is null)
+            {
+                WatchAddError = "Pick a skin from the dropdown — matching is exact, so a partial name won't alert.";
+                return;
+            }
         }
 
         if (!TryParseOptionalDecimal(WatchMaxPriceInput, out var maxPrice)) { WatchAddError = "Max price must be a number."; return; }
@@ -263,7 +267,10 @@ public partial class FiltersTabViewModel : ObservableObject
 
         await _watchlist.AddAsync(new WatchlistEntity
         {
-            SkinName = WatchSkinNameInput.Trim(),
+            // The catalog's canonical name when resolved, so casing/spacing always matches what the
+            // scan engine compares against.
+            SkinName = resolved?.Name ?? typedSkin,
+            IconUrl = resolved?.Image,
             MaxPrice = maxPrice,
             MaxFloat = maxFloat,
             MinProfitPercent = minProfit,
@@ -271,10 +278,17 @@ public partial class FiltersTabViewModel : ObservableObject
             CreatedAtUtc = DateTime.UtcNow,
         });
 
-        WatchSkinNameInput = WatchMaxPriceInput = WatchMaxFloatInput = WatchMinProfitInput = "";
+        WatchSearch.Clear();
+        WatchMaxPriceInput = WatchMaxFloatInput = WatchMinProfitInput = "";
         WatchAddError = "";
         await RefreshWatchlistAsync();
     }
+
+    /// <summary>A saved watch name that isn't a real catalog skin can never match, since matching is
+    /// exact. Only claimed when the catalog is actually loaded — offline we can't know, and flagging
+    /// every entry then would be worse than saying nothing.</summary>
+    private bool IsUnmatchable(string skinName) =>
+        !string.IsNullOrWhiteSpace(skinName) && _skinCatalog.IsLoaded && _skinCatalog.Find(skinName) is null;
 
     [RelayCommand]
     private async Task ToggleWatchEnabledAsync(int id)
