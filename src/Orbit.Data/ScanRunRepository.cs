@@ -16,7 +16,7 @@ public sealed class ScanRunRepository(IDbContextFactory<OrbitDbContext> contextF
     public async Task<List<ScanRunEntity>> GetSinceAsync(DateTime? sinceUtc, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var query = db.ScanRuns.AsQueryable();
+        var query = db.ScanRuns.AsNoTracking();
         if (sinceUtc is { } since) query = query.Where(r => r.ScanTimeUtc >= since);
         return await query.OrderByDescending(r => r.ScanTimeUtc).ToListAsync(ct);
     }

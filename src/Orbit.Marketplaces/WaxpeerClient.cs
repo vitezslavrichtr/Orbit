@@ -16,7 +16,7 @@ public sealed class WaxpeerClient(HttpClient httpClient, Func<string?> credentia
     public Marketplace Marketplace => Marketplace.Waxpeer;
 
     public async Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
-        string skinName, SkinWear wear, bool statTrak, string? credentialOverride = null, CancellationToken ct = default)
+        string skinName, SkinWear wear, bool statTrak, bool souvenir = false, string? credentialOverride = null, CancellationToken ct = default)
     {
         var apiKey = credentialOverride ?? credentialProvider();
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -29,7 +29,7 @@ public sealed class WaxpeerClient(HttpClient httpClient, Func<string?> credentia
             });
         }
 
-        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir: false);
+        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir);
 
         try
         {
@@ -116,13 +116,14 @@ public sealed class WaxpeerClient(HttpClient httpClient, Func<string?> credentia
                 });
             }
 
-            // Waxpeer reports wallet balance as an integer; assumed cents like the rest of the
-            // app's marketplace clients — re-verify against a real account before relying on it.
+            // Waxpeer denominates money in 1/1000 of a dollar, NOT cents (its API examples show
+            // amounts like 15000 = $15.00 and 798500 = $798.50 — divide by 1000). Dividing by 100
+            // overstated the balance 10x.
             decimal? balance = null;
             string? name = null;
             if (root.TryGetProperty("user", out var userEl))
             {
-                if (userEl.TryGetProperty("wallet", out var walletEl) && walletEl.TryGetDecimal(out var w)) balance = w / 100m;
+                if (userEl.TryGetProperty("wallet", out var walletEl) && walletEl.TryGetDecimal(out var w)) balance = w / 1000m;
                 if (userEl.TryGetProperty("name", out var nameEl)) name = nameEl.GetString();
             }
 
@@ -152,9 +153,11 @@ public sealed class WaxpeerClient(HttpClient httpClient, Func<string?> credentia
                 continue;
             }
 
-            // Assumed cents like the rest of this app's marketplace clients — re-verify against
-            // a real account/listing before relying on it for arbitrage math.
-            decimal? min = item.TryGetProperty("min", out var minEl) && minEl.TryGetDecimal(out var m) ? m / 100m : null;
+            // Waxpeer denominates prices in 1/1000 of a dollar, NOT cents (API examples: 15000 =
+            // $15.00, 798500 = $798.50). Dividing by 100 overstated every Waxpeer price 10x, and
+            // since this feeds the averaged market median that can drive a Live+AutoBuy decision, an
+            // inflated price fabricates profit on genuinely unprofitable listings. Divide by 1000.
+            decimal? min = item.TryGetProperty("min", out var minEl) && minEl.TryGetDecimal(out var m) ? m / 1000m : null;
             int count = item.TryGetProperty("count", out var countEl) && countEl.TryGetInt32(out var c) ? c : 0;
 
             if (min is null) continue;

@@ -122,6 +122,51 @@ public class SalesPriceEstimatorTests
     }
 
     [Fact]
+    public void Estimate_MostSalesFloatless_OneFarFloatOutlier_StillReturnsWholeWindowAverage()
+    {
+        // Regression: previously, the presence of even ONE float-carrying sale flipped the
+        // estimator onto the float-matching path, and if no float landed within tolerance it
+        // returned Price=null — throwing away an otherwise-usable body of float-less sales.
+        // Adding data must never make a good estimate worse (non-monotonic). Target 0.20; 4
+        // float-less sales at $100 plus one far outlier at float 0.65 (well past the ±0.03 cap).
+        var sales = new List<RecentSale>
+        {
+            Sale(100m, null, Now.AddDays(-1)),
+            Sale(100m, null, Now.AddDays(-1)),
+            Sale(100m, null, Now.AddDays(-1)),
+            Sale(100m, null, Now.AddDays(-1)),
+            Sale(9999m, 0.65, Now.AddDays(-1)),
+        };
+
+        var result = SalesPriceEstimator.Estimate(0.20, sales, Now, Window);
+
+        Assert.NotNull(result.Price);
+        Assert.Equal(5, result.SampleSize); // whole window, not the (empty) float-matched set
+        Assert.Null(result.ToleranceUsed); // signals the whole-window fallback, matching the no-float path
+        // Recency-weighted average of the full window; dominated by the four $100 sales.
+        Assert.True(result.Price is > 100m and < 3000m, $"expected a whole-window average, got {result.Price}");
+    }
+
+    [Fact]
+    public void Estimate_AddingAFloatOutlierNeverDegradesTheEstimateToNull()
+    {
+        // Explicit non-monotonicity guard: the same float-less window must still price with an
+        // outlier added.
+        var baseSales = new List<RecentSale>
+        {
+            Sale(100m, null, Now.AddDays(-1)),
+            Sale(100m, null, Now.AddDays(-1)),
+        };
+        var withOutlier = new List<RecentSale>(baseSales) { Sale(500m, 0.90, Now.AddDays(-1)) };
+
+        var before = SalesPriceEstimator.Estimate(0.20, baseSales, Now, Window);
+        var after = SalesPriceEstimator.Estimate(0.20, withOutlier, Now, Window);
+
+        Assert.NotNull(before.Price);
+        Assert.NotNull(after.Price); // must not become null just because more data arrived
+    }
+
+    [Fact]
     public void Estimate_RecentSaleOutweighsOldSaleAtTheSameFloat()
     {
         var sales = new[]

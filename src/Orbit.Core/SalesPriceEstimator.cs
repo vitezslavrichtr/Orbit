@@ -52,7 +52,14 @@ public static class SalesPriceEstimator
 
         if (matched.Count == 0)
         {
-            return new SalesEstimate { Price = null, SampleSize = 0, ToleranceUsed = tolerance };
+            // No float-carrying sale landed within the widened tolerance. Rather than throw away
+            // an otherwise-usable body of sales history and return no estimate at all, fall back
+            // to the same whole-window recency-weighted average used when no float is available.
+            // Without this, adding a single float-carrying outlier sale to a window of float-less
+            // sales flips a perfectly good estimate to null — a non-monotonic result that strands
+            // the listing's primary (recent-sales) pricing signal.
+            var fallback = WeightedAverage(withinWindow, s => 1.0, RecencyWeight(now, window));
+            return new SalesEstimate { Price = fallback, SampleSize = withinWindow.Count, ToleranceUsed = null };
         }
 
         var floatWeight = FloatWeight(target, tolerance);

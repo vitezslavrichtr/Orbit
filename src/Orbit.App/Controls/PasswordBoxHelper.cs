@@ -15,7 +15,20 @@ public static class PasswordBoxHelper
 {
     public static readonly DependencyProperty BoundPasswordProperty = DependencyProperty.RegisterAttached(
         "BoundPassword", typeof(string), typeof(PasswordBoxHelper),
-        new FrameworkPropertyMetadata(string.Empty, OnBoundPasswordChanged));
+        // Two things here are load-bearing, and both were wrong before — which is why typing a
+        // token or API key never actually saved (the field silently stayed empty while the UI
+        // still said "Saved."):
+        //  1. BindsTwoWayByDefault — a custom attached-property binding with no explicit
+        //     Mode=TwoWay defaults to OneWay (VM -> control only). Without this flag,
+        //     OnPasswordChanged's write-back to the bound source is dropped, so the ViewModel
+        //     never receives what the user typed.
+        //  2. default value null (not string.Empty) — the PasswordChanged handler is only
+        //     attached the first time OnBoundPasswordChanged fires, and a DP change callback does
+        //     NOT fire when the incoming value equals the current one. The bound fields start at
+        //     "", so a "" default made the initial bind a no-op and the handler never attached.
+        //     A null default guarantees the first ""-from-binding is a real change -> callback
+        //     fires -> handler hooks up.
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnBoundPasswordChanged));
 
     private static readonly DependencyProperty IsUpdatingProperty = DependencyProperty.RegisterAttached(
         "IsUpdating", typeof(bool), typeof(PasswordBoxHelper));

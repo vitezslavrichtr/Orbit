@@ -26,6 +26,31 @@ public partial class MainWindow : Window
         Closing += OnWindowClosing;
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        FitToScreen();
+    }
+
+    /// <summary>
+    /// The window is a fixed-canvas design (1005x669), so on a small or heavily-scaled display its
+    /// lower controls could sit off the bottom of the screen with no way to reach them (the window
+    /// is intentionally non-resizable and its content is hard-clipped). Rather than rework the whole
+    /// pixel-matched layout, scale the entire UI down uniformly to fit the work area — everything
+    /// stays visible and proportional. Never scales UP.
+    /// </summary>
+    private void FitToScreen()
+    {
+        const double designWidth = 1005, designHeight = 669;
+        var work = SystemParameters.WorkArea; // device-independent pixels, already DPI-adjusted
+        var scale = Math.Min(1.0, Math.Min(work.Width / designWidth, work.Height / designHeight));
+        if (scale >= 1.0) return;
+
+        RootScale.LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
+        Width = designWidth * scale;
+        Height = designHeight * scale;
+    }
+
     private void OnTitleBarDrag(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left) DragMove();
@@ -49,6 +74,18 @@ public partial class MainWindow : Window
         WindowState = WindowState.Normal;
         Activate();
     });
+
+    /// <summary>Called when a second Orbit launch is refused by the single-instance guard: bring
+    /// this (the already-running) window to the front, same as the tray's Open command, so the
+    /// user sees their existing instance instead of nothing happening.</summary>
+    public void SurfaceFromAnotherInstance()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
 
     private void OnTrayExitRequested(object? sender, EventArgs e) => Dispatcher.Invoke(() =>
     {

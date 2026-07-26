@@ -1,5 +1,4 @@
-using System.IO;
-using System.Text.Json;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Orbit.Core;
@@ -7,104 +6,61 @@ using Orbit.Engine;
 
 namespace Orbit.App.ViewModels;
 
-/// <summary>Everything a settings backup contains. Secrets (API keys) live in the DPAPI vault
-/// and are deliberately never part of an export.</summary>
-public sealed record ExportedSettings(
-    ScanSettings? Scan,
-    SafetySettings? Safety,
-    FilterCriteria? Filter,
-    Dictionary<string, FilterCriteria>? Presets);
-
 public partial class ScanTabViewModel : ObservableObject
 {
     private readonly AppSettingsService _settingsService;
+
+    // See SafetyTabViewModel for the rationale: don't let a background settings change reload over
+    // the user's unsaved edits.
+    private bool _loadingFromSettings;
+    private bool _hasUnsavedEdits;
+    private static readonly HashSet<string> EditableInputs = new()
+    {
+        nameof(ScanIntervalSeconds), nameof(MaxPurchasesPerScan), nameof(MaxPurchasesPerDay), nameof(DisplayCurrency),
+    };
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (!_loadingFromSettings && e.PropertyName is { } name && EditableInputs.Contains(name))
+            _hasUnsavedEdits = true;
+    }
 
     [ObservableProperty] private string _scanIntervalSeconds = "30";
     [ObservableProperty] private string _maxPurchasesPerScan = "1";
     [ObservableProperty] private string _maxPurchasesPerDay = "5";
     [ObservableProperty] private string _displayCurrency = "USD";
-    [ObservableProperty] private bool _desktopNotifications = true;
-    [ObservableProperty] private bool _soundAlerts = true;
-    [ObservableProperty] private bool _notifyOnMatch;
     [ObservableProperty] private string _saveStatus = "";
+    [ObservableProperty] private bool _saveStatusIsError;
+
+    public IReadOnlyList<string> SupportedCurrencies => Currency.Supported;
 
     public ScanTabViewModel(AppSettingsService settingsService)
     {
         _settingsService = settingsService;
         LoadFromSettings();
 
-        // Settings can change outside this tab (settings import) — reload so the form
-        // never shows stale values.
+        // Settings can change outside this tab (settings import, or the Profile page's own save)
+        // — reload so the form never shows stale values, but NOT over unsaved edits.
         _settingsService.SettingsChanged += (_, _) =>
-            System.Windows.Application.Current.Dispatcher.Invoke(LoadFromSettings);
+            System.Windows.Application.Current.Dispatcher.Invoke(() => { if (!_hasUnsavedEdits) LoadFromSettings(); });
     }
 
     private void LoadFromSettings()
     {
-        var s = _settingsService.ScanSettings;
-        ScanIntervalSeconds = ((int)s.ScanInterval.TotalSeconds).ToString();
-        MaxPurchasesPerScan = s.MaxPurchasesPerScan.ToString();
-        MaxPurchasesPerDay = s.MaxPurchasesPerDay.ToString();
-        DisplayCurrency = s.DisplayCurrency;
-        DesktopNotifications = s.DesktopNotifications;
-        SoundAlerts = s.SoundAlerts;
-        NotifyOnMatch = s.NotifyOnMatch;
-    }
-
-    [RelayCommand]
-    private async Task ExportSettingsAsync()
-    {
-        var dialog = new Microsoft.Win32.SaveFileDialog
-        {
-            Filter = "JSON files|*.json",
-            FileName = "orbit-settings.json",
-            Title = "Export Orbit settings",
-        };
-        if (dialog.ShowDialog() != true) return;
-
+        _loadingFromSettings = true;
         try
         {
-            var payload = new ExportedSettings(
-                StripSecrets(_settingsService.ScanSettings),
-                _settingsService.SafetySettings,
-                _settingsService.FilterCriteria,
-                await _settingsService.GetFilterPresetsAsync());
-            await File.WriteAllTextAsync(dialog.FileName,
-                JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
-            SaveStatus = "Settings exported (API keys and Discord webhook are never included).";
+            var s = _settingsService.ScanSettings;
+            ScanIntervalSeconds = ((int)s.ScanInterval.TotalSeconds).ToString();
+            MaxPurchasesPerScan = s.MaxPurchasesPerScan.ToString();
+            MaxPurchasesPerDay = s.MaxPurchasesPerDay.ToString();
+            DisplayCurrency = s.DisplayCurrency;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        finally
         {
-            SaveStatus = $"Export failed: {ex.Message}";
-        }
-    }
-
-    [RelayCommand]
-    private async Task ImportSettingsAsync()
-    {
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Filter = "JSON files|*.json",
-            Title = "Import Orbit settings",
-        };
-        if (dialog.ShowDialog() != true) return;
-
-        try
-        {
-            var json = await File.ReadAllTextAsync(dialog.FileName);
-            var payload = JsonSerializer.Deserialize<ExportedSettings>(json);
-            if (payload is null) throw new JsonException("Empty file.");
-
-            if (payload.Scan is { } scan) await _settingsService.SaveScanSettingsAsync(scan);
-            if (payload.Safety is { } safety) await _settingsService.SaveSafetySettingsAsync(safety);
-            if (payload.Filter is { } filter) await _settingsService.SaveFilterCriteriaAsync(filter);
-            if (payload.Presets is { } presets) await _settingsService.SaveFilterPresetsAsync(presets);
-
-            SaveStatus = "Settings imported.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            SaveStatus = "Import failed: not a valid Orbit settings file.";
+            _loadingFromSettings = false;
+            _hasUnsavedEdits = false;
         }
     }
 
@@ -115,55 +71,49 @@ public partial class ScanTabViewModel : ObservableObject
         MaxPurchasesPerScan = "1";
         MaxPurchasesPerDay = "5";
         DisplayCurrency = "USD";
-        DesktopNotifications = true;
-        SoundAlerts = true;
-        NotifyOnMatch = false;
-        SaveStatus = "Recommended values loaded — press Save to apply.";
+        Ok("Recommended values loaded — press Save to apply.");
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
-        var settings = new ScanSettings
+        // Validate before saving. These used to fall back to the factory defaults (30s / 1 / 5) on
+        // anything unparseable and STILL report "Saved." — so a typo silently replaced the user's
+        // purchase caps with different numbers and told them it worked.
+        if (!NumericInput.TryParseCount(ScanIntervalSeconds, out var sec, out var e))
+        { Fail($"Scan interval: {e}"); return; }
+        // minimum: 1 — a 0 in either cap parses fine but makes the scan loop skip EVERY candidate
+        // (`purchasesThisScan >= 0` is always true), so Orbit would scan forever and never buy while
+        // still reporting "Saved." Nothing else in the app could explain that, so reject it here and
+        // point at the control that actually means "stop buying".
+        if (!NumericInput.TryParseCount(MaxPurchasesPerScan, out var mps, out e, minimum: 1))
+        { Fail($"Max purchases per scan: {e} At 0, Orbit would scan but never buy — use the Emergency Stop to pause buying."); return; }
+        if (!NumericInput.TryParseCount(MaxPurchasesPerDay, out var mpd, out e, minimum: 1))
+        { Fail($"Max purchases per day: {e} At 0, Orbit would scan but never buy — use the Emergency Stop to pause buying."); return; }
+
+        // The 5s floor protects the marketplace rate limits; say so instead of clamping silently.
+        var clampedInterval = Math.Max(5, sec);
+        var intervalNote = clampedInterval != sec ? $" Scan interval raised to the {clampedInterval}s minimum." : "";
+
+        // Only the fields this tab owns. Everything else (notifications, all the Discord settings)
+        // carries through automatically via `with` — it used to be a hand-written 16-line copy that
+        // silently reset any field someone forgot to list, which shipped as a bug once already.
+        var settings = _settingsService.ScanSettings with
         {
-            ScanInterval = TimeSpan.FromSeconds(int.TryParse(ScanIntervalSeconds, out var sec) ? Math.Max(5, sec) : 30),
-            MaxPurchasesPerScan = int.TryParse(MaxPurchasesPerScan, out var mps) ? Math.Max(0, mps) : 1,
-            MaxPurchasesPerDay = int.TryParse(MaxPurchasesPerDay, out var mpd) ? Math.Max(0, mpd) : 5,
+            ScanInterval = TimeSpan.FromSeconds(clampedInterval),
+            MaxPurchasesPerScan = mps,
+            MaxPurchasesPerDay = mpd,
             DisplayCurrency = string.IsNullOrWhiteSpace(DisplayCurrency) ? "USD" : DisplayCurrency.ToUpperInvariant(),
-            DesktopNotifications = DesktopNotifications,
-            SoundAlerts = SoundAlerts,
-            NotifyOnMatch = NotifyOnMatch,
-            // Discord settings are owned by the Profile page — carry ALL of them through unchanged.
-            // (Previously only two of the four were copied, so saving this tab silently reset the
-            // bot DM toggle and user id.)
-            DiscordNotificationsEnabled = _settingsService.ScanSettings.DiscordNotificationsEnabled,
-            DiscordWebhookUrl = _settingsService.ScanSettings.DiscordWebhookUrl,
-            DiscordDmEnabled = _settingsService.ScanSettings.DiscordDmEnabled,
-            DiscordUserId = _settingsService.ScanSettings.DiscordUserId,
         };
 
         await _settingsService.SaveScanSettingsAsync(settings);
-        SaveStatus = "Saved.";
+        ScanIntervalSeconds = clampedInterval.ToString(CultureInfo.InvariantCulture);
+        _hasUnsavedEdits = false;
+        Ok($"Saved.{intervalNote}");
     }
 
-    /// <summary>
-    /// Copy of the scan settings with the Discord webhook URL (a bearer credential — anyone
-    /// holding it can post to or delete the channel) and user id blanked, so a shared settings
-    /// backup keeps the "no secrets in the export" promise the UI makes.
-    /// </summary>
-    private static ScanSettings StripSecrets(ScanSettings s) => new()
-    {
-        ScanInterval = s.ScanInterval,
-        MaxPurchasesPerScan = s.MaxPurchasesPerScan,
-        MaxPurchasesPerDay = s.MaxPurchasesPerDay,
-        DisplayCurrency = s.DisplayCurrency,
-        SalesHistoryWindowDays = s.SalesHistoryWindowDays,
-        DesktopNotifications = s.DesktopNotifications,
-        SoundAlerts = s.SoundAlerts,
-        NotifyOnMatch = s.NotifyOnMatch,
-        DiscordNotificationsEnabled = s.DiscordNotificationsEnabled,
-        DiscordWebhookUrl = "",
-        DiscordDmEnabled = s.DiscordDmEnabled,
-        DiscordUserId = "",
-    };
+    /// <summary>Status message + severity — the view painted SaveStatus unconditionally green, so a
+    /// rejected save read exactly like a successful one.</summary>
+    private void Fail(string message) { SaveStatus = message; SaveStatusIsError = true; }
+    private void Ok(string message) { SaveStatus = message; SaveStatusIsError = false; }
 }

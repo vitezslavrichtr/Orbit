@@ -28,7 +28,7 @@ public sealed class BlacklistRepository(IDbContextFactory<OrbitDbContext> contex
     public async Task<List<BlacklistEntity>> GetAllAsync(CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        return await db.Blacklist.OrderByDescending(b => b.AddedAtUtc).ToListAsync(ct);
+        return await db.Blacklist.AsNoTracking().OrderByDescending(b => b.AddedAtUtc).ToListAsync(ct);
     }
 
     public async Task<bool> IsBlacklistedAsync(string skinName, string assetId, CancellationToken ct = default)

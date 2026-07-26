@@ -13,7 +13,7 @@
         <Style x:Key="ListingCardButtonStyle" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource OrbitFocusVisualStyle}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -57,7 +57,7 @@
                             <Border Style="{StaticResource LabelDividerStyle}" Visibility="{Binding StatTrakLabel, Converter={StaticResource EmptyToCollapsedConverter}}" />
                             <TextBlock Text="{Binding StatTrakLabel}" FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding SkinName}" FontSize="17.04" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                        <TextBlock Text="{Binding SkinName}" FontSize="17.04" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Left" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding SkinName}" />
                         <TextBlock Text="{Binding ScanTimeLabel}" FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Left" Margin="0,3,0,0" />
                     </StackPanel>
 
@@ -91,28 +91,51 @@
         <Grid Grid.Column="0">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <!-- First-run: nothing can scan without a CSFloat key. Disappears the moment
-                         a key is saved and the user navigates back here. -->
+                    <!-- First-run onboarding: nothing can scan without a CSFloat key. Disappears
+                         the moment a key is saved and the user navigates back here. Also nudges
+                         toward Safety review and optional Discord alerts — the two other things a
+                         brand-new user has no other cue to go look at before their first scan. -->
                     <Border Background="{StaticResource CardBackgroundBrush}" CornerRadius="12" Padding="18,14" Margin="0,0,0,25"
                             BorderBrush="{StaticResource AccentBlueBrush}" BorderThickness="1"
                             Visibility="{Binding ShowMissingKeyBanner, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock Text="CSFloat API key required" FontSize="14.24"
-                                           FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
-                                           Foreground="{StaticResource AccentBlueBrush}" />
-                                <TextBlock Text="Orbit can't scan or buy without it — add one on the API page."
-                                           FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,3,0,0" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="Add key" Style="{StaticResource PrimaryButtonStyle}"
-                                    VerticalAlignment="Center" Command="{Binding GoToApiSetupCommand}" />
-                        </Grid>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <!-- TextPrimaryBrush, not AccentBlueBrush: the blue read ~2.8:1 on
+                                         this card background, well under WCAG AA — the border alone
+                                         still carries the "info" identity. -->
+                                    <TextBlock Text="Welcome to Orbit — let's get you set up" FontSize="14.24"
+                                               FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <!-- Says where the key COMES FROM, not just that one is needed:
+                                         this is the only hard blocker between a fresh install and a
+                                         first scan, and "add a CSFloat API key" is not actionable to
+                                         anyone who doesn't already know CSFloat has one. -->
+                                    <TextBlock FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                               Foreground="{StaticResource TextMutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap">
+                                        1. Add a CSFloat API key — Orbit can't scan or buy without it. Generate one in your
+                                        account settings at csfloat.com, then paste it in and press Test Connection.
+                                    </TextBlock>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Add key" Style="{StaticResource PrimaryButtonStyle}"
+                                        VerticalAlignment="Center" Command="{Binding GoToApiSetupCommand}" />
+                            </Grid>
+                            <TextBlock FontSize="12.94" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
+                                       Foreground="{StaticResource TextMutedBrush}" Margin="0,10,0,0" TextWrapping="Wrap">
+                                2. Check <Run FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}">Settings → Safety</Run>
+                                before your first scan — Orbit starts in Simulation mode, so nothing is bought for real until you switch it.
+                                3. Optionally connect <Run FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextPrimaryBrush}">Profile → Direct Message Alerts</Run>
+                                to get notified on Discord.
+                            </TextBlock>
+                        </StackPanel>
                     </Border>
+                    <TextBlock Text="{Binding FeedEmptyMessage}"
+                               Style="{StaticResource EmptyStateTextStyle}" MaxWidth="320"
+                               Visibility="{Binding HasNoListings, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <ItemsControl ItemsSource="{Binding PendingApprovals}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="vm:PendingPurchaseDisplay">
@@ -190,13 +213,90 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Cursor="Hand">
+                    <!--
+                        Trade-mode badge, right-aligned opposite the currency pill. This column also
+                        holds the Start button, so the question "is this about to spend real money?"
+                        is answered in the same glance as the decision to arm it — previously the mode
+                        appeared only on Settings › Safety and the Portfolio header, i.e. nowhere near
+                        the control that starts buying.
+
+                        Live is a FILLED red pill with near-black text rather than the outlined style
+                        used for the Settings role badges: this is a state indicator that has to be
+                        unmissable, and DangerRed behind TextPrimary would only reach ~3.4:1 (under
+                        WCAG AA for 11px text) whereas behind AppBackground it clears 4.8:1.
+                    -->
+                    <Border Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="6"
+                            Padding="8,3" BorderThickness="1" ToolTip="{Binding TradeModeTooltip}"
+                            Background="{StaticResource DangerRedBrush}" BorderBrush="{StaticResource DangerRedBrush}"
+                            Visibility="{Binding IsLiveMode, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding TradeModeLabel}" FontSize="{StaticResource FontSizeLabel}"
+                                   FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                   Foreground="{StaticResource AppBackgroundBrush}" />
+                    </Border>
+                    <Border Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="6"
+                            Padding="8,3" BorderThickness="1" ToolTip="{Binding TradeModeTooltip}"
+                            Background="Transparent" BorderBrush="{StaticResource TextMutedBrush}"
+                            Visibility="{Binding IsLiveMode, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding TradeModeLabel}" FontSize="{StaticResource FontSizeLabel}"
+                                   FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                    </Border>
+
+                    <StackPanel Grid.Row="0" x:Name="CurrencyPill" Orientation="Horizontal" Cursor="Hand"
+                                HorizontalAlignment="Left"
+                                AutomationProperties.Name="Change display currency">
+                        <StackPanel.InputBindings>
+                            <MouseBinding MouseAction="LeftClick" Command="{Binding ToggleCurrencyPickerCommand}" />
+                        </StackPanel.InputBindings>
                         <TextBlock Text="{Binding Currency}" FontSize="23" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" />
                         <svgc:SvgViewbox Source="/Assets/Icons/dropdown.svg" Width="11" Height="7" Margin="6,0,0,0" VerticalAlignment="Center" />
+
+                        <Popup IsOpen="{Binding IsCurrencyPickerOpen, Mode=TwoWay}" StaysOpen="False" AllowsTransparency="True"
+                               PlacementTarget="{Binding ElementName=CurrencyPill}" Placement="Bottom" VerticalOffset="6">
+                            <Border Background="{StaticResource CardBackgroundBrush}" BorderBrush="#2F3033" BorderThickness="1"
+                                    CornerRadius="10" Padding="4" MinWidth="110">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="Black" Opacity="0.4" BlurRadius="16" ShadowDepth="4" />
+                                </Border.Effect>
+                                <ItemsControl ItemsSource="{Binding SupportedCurrencies}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}" Cursor="Hand"
+                                                    Command="{Binding DataContext.SelectCurrencyCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="BorderThickness" Value="0" />
+                                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                        <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                                        <Setter Property="Padding" Value="10,8" />
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="6">
+                                                                        <ContentPresenter Margin="{TemplateBinding Padding}" />
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="Bg" Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </Popup>
                     </StackPanel>
 
                     <StackPanel Grid.Row="1" Margin="0,10,0,0">
-                        <TextBlock Text="{Binding PeriodValueLabel}" FontSize="{StaticResource FontSizeDisplay}" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding PeriodValueLabel}" FontSize="{StaticResource FontSizeDisplay}" FontFamily="{StaticResource ManropeSemiBoldFontFamily}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding PeriodValueLabel}" />
                         <TextBlock Text="{Binding PeriodChangeLabel}" FontSize="20" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
                                    Foreground="{Binding PeriodChangePercent, Converter={StaticResource SignToBrushConverter}}" HorizontalAlignment="Right" />
                     </StackPanel>
@@ -206,24 +306,30 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <controls:SparklineChart Grid.Row="0" Points="{Binding SparklinePoints}" LineBrush="{StaticResource SuccessGreenBrush}" Margin="0,14,0,10" />
+                        <!-- Coloured by the period's actual sign (green/red/muted) instead of always
+                             green, so a losing period no longer draws a green gain under a red % -->
+                        <controls:SparklineChart Grid.Row="0" Points="{Binding SparklinePoints}"
+                                                 LineBrush="{Binding PeriodValue, Converter={StaticResource SignToBrushConverter}}" Margin="0,14,0,10" />
+                        <TextBlock Grid.Row="0" Text="Not enough data yet — check back after a few scans." Style="{StaticResource EmptyStateTextStyle}"
+                                   VerticalAlignment="Center" MaxWidth="200"
+                                   Visibility="{Binding SparklinePoints.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
                         <StackPanel Grid.Row="1" Margin="0,0,0,10">
                             <!-- Real KPIs (were placeholder / expected-profit before) -->
                             <UniformGrid Columns="2" Rows="2">
                                 <TextBlock HorizontalAlignment="Left" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Today " /><Run Text="{Binding TodayProfitLabel, Mode=OneWay}" Foreground="{Binding TodayProfit, Converter={StaticResource SignToBrushConverter}}" />
                                 </TextBlock>
                                 <TextBlock HorizontalAlignment="Right" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Unreal. " /><Run Text="{Binding UnrealizedLabel, Mode=OneWay}" Foreground="{Binding Unrealized, Converter={StaticResource SignToBrushConverter}}" />
                                 </TextBlock>
                                 <TextBlock HorizontalAlignment="Left" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Win " /><Run Text="{Binding WinRateLabel, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
                                 </TextBlock>
                                 <TextBlock HorizontalAlignment="Right" FontSize="12" FontFamily="{StaticResource ManropeSemiBoldFontFamily}"
-                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1">
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,1" TextTrimming="CharacterEllipsis">
                                     <Run Text="Capital " /><Run Text="{Binding CapitalUsedLabel, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
                                 </TextBlock>
                             </UniformGrid>

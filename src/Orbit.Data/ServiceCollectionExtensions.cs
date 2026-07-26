@@ -8,7 +8,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddOrbitData(this IServiceCollection services, string? dbPath = null)
     {
         var path = dbPath ?? OrbitDbContext.GetDefaultDbPath();
-        services.AddDbContextFactory<OrbitDbContext>(options => options.UseSqlite($"Data Source={path}"));
+        services.AddDbContextFactory<OrbitDbContext>(options =>
+            options.UseSqlite($"Data Source={path}").AddInterceptors(new SqlitePragmaInterceptor()));
 
         services.AddSingleton<PurchaseRepository>();
         services.AddSingleton<ScanSnapshotRepository>();

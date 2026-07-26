@@ -8,7 +8,7 @@
         <StackPanel MaxWidth="640" HorizontalAlignment="Left">
             <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock Text="Changelog" Style="{StaticResource KickerStyle}" />
+                    <TextBlock Text="This Build" Style="{StaticResource KickerStyle}" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
                         <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Top" Margin="0,0,10,0">
                             <TextBlock x:Name="VersionLabel" FontSize="{StaticResource FontSizeLabel}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" Foreground="{StaticResource TextMutedBrush}" />
@@ -23,9 +23,8 @@
                 <StackPanel>
                     <TextBlock Text="Credits" Style="{StaticResource KickerStyle}" />
                     <TextBlock TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" Foreground="{StaticResource TextMutedBrush}">
-                        Design reference: Design/ux.png and Design/ui.png. Icons and marketplace logos are the
-                        provided assets, reused as-is. Logo mark recolored to accent blue for the home badge
-                        (original white version also included).
+                        Orbit is an independent tool and isn't affiliated with or endorsed by CSFloat, Valve,
+                        or any marketplace. Marketplace names and logos belong to their respective owners.
                     </TextBlock>
                 </StackPanel>
             </Border>

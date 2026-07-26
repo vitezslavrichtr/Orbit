@@ -15,6 +15,16 @@ public sealed class SecretVault
     private readonly string _filePath;
     private readonly object _lock = new();
 
+    // App-specific DPAPI entropy. DPAPI CurrentUser scope already limits decryption to the same
+    // Windows user, but with NO entropy the blob is recoverable by a completely generic
+    // ProtectedData.Unprotect(bytes, null, CurrentUser) call — exactly what commodity
+    // credential-stealer malware does when it sweeps a machine for DPAPI blobs. Mixing in this
+    // fixed, app-specific value means such a blind sweep fails; an attacker now has to know this
+    // constant (i.e. specifically target Orbit) to decrypt. Defense-in-depth only, but cheap.
+    // Never change this value — doing so would orphan every already-stored secret.
+    private static readonly byte[] Entropy =
+        Encoding.UTF8.GetBytes("Orbit.SecretVault.v1/6b1f2c9a-e0d4-4a7b-9c3e-2f8a1d5b7e04");
+
     public SecretVault(string? filePath = null)
     {
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orbit");
@@ -32,7 +42,7 @@ public sealed class SecretVault
         {
             var store = ReadStore();
             var protectedBytes = ProtectedData.Protect(
-                Encoding.UTF8.GetBytes(plaintextValue), optionalEntropy: null, DataProtectionScope.CurrentUser);
+                Encoding.UTF8.GetBytes(plaintextValue), Entropy, DataProtectionScope.CurrentUser);
             store[key] = Convert.ToBase64String(protectedBytes);
             WriteStore(store);
         }
@@ -46,16 +56,33 @@ public sealed class SecretVault
             var store = ReadStore();
             if (!store.TryGetValue(key, out var base64)) return null;
 
+            byte[] protectedBytes;
+            try { protectedBytes = Convert.FromBase64String(base64); }
+            catch (FormatException) { return null; }
+
             try
             {
-                var protectedBytes = Convert.FromBase64String(base64);
-                var plainBytes = ProtectedData.Unprotect(protectedBytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
+                var plainBytes = ProtectedData.Unprotect(protectedBytes, Entropy, DataProtectionScope.CurrentUser);
                 return Encoding.UTF8.GetString(plainBytes);
             }
             catch (CryptographicException)
             {
-                // Secret was encrypted by a different user/machine or is corrupted; treat as absent.
-                return null;
+                // Fall back to the pre-entropy format: secrets written by an older build used null
+                // entropy. If that succeeds, transparently re-encrypt this entry with entropy so the
+                // whole vault migrates to the hardened format the first time each secret is read.
+                try
+                {
+                    var plainBytes = ProtectedData.Unprotect(protectedBytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
+                    var value = Encoding.UTF8.GetString(plainBytes);
+                    store[key] = Convert.ToBase64String(ProtectedData.Protect(plainBytes, Entropy, DataProtectionScope.CurrentUser));
+                    WriteStore(store);
+                    return value;
+                }
+                catch (CryptographicException)
+                {
+                    // Encrypted by a different user/machine, or corrupted; treat as absent.
+                    return null;
+                }
             }
         }
     }

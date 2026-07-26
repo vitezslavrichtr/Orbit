@@ -45,7 +45,7 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<List<PurchaseEntity>> GetExecutingAsync(CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        return await db.Purchases.Where(p => p.Status == PurchaseStatus.Executing).ToListAsync(ct);
+        return await db.Purchases.AsNoTracking().Where(p => p.Status == PurchaseStatus.Executing).ToListAsync(ct);
     }
 
     public async Task<IReadOnlySet<string>> GetPurchasedOrPendingAssetIdsAsync(CancellationToken ct = default)
@@ -64,7 +64,10 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<decimal> GetSpentTodayAsync(TradeMode tradeMode, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var todayStartUtc = DateTime.UtcNow.Date;
+        // "Today" is the user's LOCAL calendar day, expressed as the equivalent UTC instant so it
+        // compares against the UTC-stored CreatedAtUtc. DateTime.UtcNow.Date reset the daily cap at
+        // UTC midnight — a couple of hours off the user's local midnight.
+        var todayStartUtc = DateTime.Today.ToUniversalTime();
         // SQLite's EF Core provider can't translate SUM() over decimal server-side —
         // pull today's (small) rowset into memory and sum client-side instead.
         var prices = await db.Purchases
@@ -79,7 +82,8 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<int> GetPurchaseCountTodayAsync(TradeMode tradeMode, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var todayStartUtc = DateTime.UtcNow.Date;
+        // Local calendar day as a UTC instant — see GetSpentTodayAsync.
+        var todayStartUtc = DateTime.Today.ToUniversalTime();
         return await db.Purchases
             .Where(p => p.TradeMode == tradeMode
                         && (p.Status == PurchaseStatus.Filled
@@ -94,6 +98,7 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
         return await db.Purchases
+            .AsNoTracking()
             .OrderByDescending(p => p.CreatedAtUtc)
             .Take(count)
             .ToListAsync(ct);
@@ -109,6 +114,7 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
         return await db.Purchases
+            .AsNoTracking()
             .Where(p => p.Status == PurchaseStatus.PendingConfirmation)
             .OrderByDescending(p => p.CreatedAtUtc)
             .ToListAsync(ct);
@@ -118,7 +124,7 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<List<PurchaseEntity>> GetCreatedSinceAsync(DateTime? sinceUtc, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var query = db.Purchases.AsQueryable();
+        var query = db.Purchases.AsNoTracking();
         if (sinceUtc is { } since) query = query.Where(p => p.CreatedAtUtc >= since);
         return await query.ToListAsync(ct);
     }
@@ -130,7 +136,7 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<List<PurchaseEntity>> GetHoldingsAsync(TradeMode? tradeMode = null, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var query = db.Purchases.Where(p =>
+        var query = db.Purchases.AsNoTracking().Where(p =>
             p.Status == PurchaseStatus.Filled || p.Status == PurchaseStatus.SimulatedFilled);
         if (tradeMode is { } mode) query = query.Where(p => p.TradeMode == mode);
         return await query.OrderByDescending(p => p.CompletedAtUtc ?? p.CreatedAtUtc).ToListAsync(ct);
@@ -140,7 +146,7 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
     public async Task<List<PurchaseEntity>> GetSoldAsync(TradeMode? tradeMode = null, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var query = db.Purchases.Where(p => p.Status == PurchaseStatus.Sold);
+        var query = db.Purchases.AsNoTracking().Where(p => p.Status == PurchaseStatus.Sold);
         if (tradeMode is { } mode) query = query.Where(p => p.TradeMode == mode);
         return await query.OrderByDescending(p => p.SoldAtUtc).ToListAsync(ct);
     }
@@ -153,15 +159,19 @@ public sealed class PurchaseRepository(IDbContextFactory<OrbitDbContext> context
         int purchaseId, decimal salePrice, decimal saleFeeRate, DateTime soldAtUtc, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var purchase = await db.Purchases.FindAsync([purchaseId], ct);
-        if (purchase is null) return false;
-        if (purchase.Status is not (PurchaseStatus.Filled or PurchaseStatus.SimulatedFilled)) return false;
-
-        purchase.Status = PurchaseStatus.Sold;
-        purchase.SalePrice = salePrice;
-        purchase.SaleFeeRate = saleFeeRate;
-        purchase.SoldAtUtc = soldAtUtc;
-        await db.SaveChangesAsync(ct);
-        return true;
+        // A single atomic UPDATE ... WHERE Status IN (Filled, SimulatedFilled), matching the
+        // TryTransitionStatusAsync pattern, instead of load-check-modify-save. This closes the
+        // check-then-act window on the money ledger: a rapid double-submit of "Confirm sale" (or
+        // selling an already-sold item) can't have two callers both read Filled and both write —
+        // exactly one UPDATE affects the row, and only that caller gets true.
+        var rows = await db.Purchases
+            .Where(p => p.Id == purchaseId
+                        && (p.Status == PurchaseStatus.Filled || p.Status == PurchaseStatus.SimulatedFilled))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Status, PurchaseStatus.Sold)
+                .SetProperty(p => p.SalePrice, (decimal?)salePrice)
+                .SetProperty(p => p.SaleFeeRate, (decimal?)saleFeeRate)
+                .SetProperty(p => p.SoldAtUtc, (DateTime?)soldAtUtc), ct);
+        return rows == 1;
     }
 }

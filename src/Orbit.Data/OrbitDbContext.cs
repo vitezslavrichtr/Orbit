@@ -20,6 +20,15 @@ public sealed class OrbitDbContext(DbContextOptions<OrbitDbContext> options) : D
         modelBuilder.Entity<PurchaseEntity>()
             .HasIndex(p => p.AssetId);
 
+        // Purchases is the money ledger — it's never pruned, so it only grows. Every hot-path query
+        // filters by Status (the per-candidate spend/count/dedup checks in the scan loop, plus the
+        // holdings/sold/pending reads), and the daily spend/count queries add a CreatedAtUtc range.
+        // Without an index these were all full-table scans that got slower for the life of the
+        // account; a composite (Status, CreatedAtUtc) serves both the Status-only and the
+        // Status+date filters (SQLite can use the leading column alone).
+        modelBuilder.Entity<PurchaseEntity>()
+            .HasIndex(p => new { p.Status, p.CreatedAtUtc });
+
         modelBuilder.Entity<ScanSnapshotEntity>()
             .HasIndex(s => s.ScanTimeUtc);
 

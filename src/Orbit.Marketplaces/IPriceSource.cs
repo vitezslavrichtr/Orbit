@@ -12,5 +12,5 @@ public interface IPriceSource
     /// a candidate key before it's saved. Null means "use whatever is currently saved."
     /// </param>
     Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
-        string skinName, SkinWear wear, bool statTrak, string? credentialOverride = null, CancellationToken ct = default);
+        string skinName, SkinWear wear, bool statTrak, bool souvenir = false, string? credentialOverride = null, CancellationToken ct = default);
 }

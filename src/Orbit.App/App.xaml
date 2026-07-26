@@ -24,6 +24,8 @@
             <conv:SignToBrushConverter x:Key="SignToBrushConverter" />
             <conv:ActivePageToBrushConverter x:Key="ActivePageToBrushConverter" />
             <conv:ErrorToBrushConverter x:Key="ErrorToBrushConverter" />
+            <conv:ConnectionStatusToBrushConverter x:Key="ConnectionStatusToBrushConverter" />
+            <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
 
             <Style TargetType="Window">
                 <Setter Property="Background" Value="{StaticResource AppBackgroundBrush}" />
@@ -47,6 +49,32 @@
 
             <Style TargetType="{x:Type RadioButton}">
                 <Setter Property="FontFamily" Value="{StaticResource ManropeExtraBoldFontFamily}" />
+            </Style>
+
+            <!-- WPF's default ToolTip is an unstyled system-white popup — glaring against this
+                 app's dark theme on every icon that sets a plain ToolTip="...". A global,
+                 no-x:Key style applies to every ToolTip app-wide with no per-instance changes
+                 needed at call sites. -->
+            <Style TargetType="{x:Type ToolTip}">
+                <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="FontFamily" Value="{StaticResource ManropeSemiBoldFontFamily}" />
+                <Setter Property="FontSize" Value="{StaticResource FontSizeLabel}" />
+                <Setter Property="Padding" Value="10,6" />
+                <Setter Property="HasDropShadow" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToolTip">
+                            <Border Background="{TemplateBinding Background}" BorderBrush="#2F3033" BorderThickness="1"
+                                    CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="Black" Opacity="0.4" BlurRadius="12" ShadowDepth="3" />
+                                </Border.Effect>
+                                <ContentPresenter TextBlock.Foreground="{TemplateBinding Foreground}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
         </ResourceDictionary>
     </Application.Resources>

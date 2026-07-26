@@ -17,6 +17,13 @@ public sealed class Listing
     public required DateTimeOffset SeenAt { get; init; }
     public string? InspectUrl { get; init; }
 
+    /// <summary>Full thumbnail image URL (Steam CDN), if the marketplace provided one.</summary>
+    public string? IconUrl { get; init; }
+
+    /// <summary>The item's pattern/paint seed, when the marketplace exposes it. Only meaningful
+    /// for a handful of skins (case hardened blue gems, fade %, doppler phases) — null otherwise.</summary>
+    public int? PaintSeed { get; init; }
+
     /// <summary>
     /// Reference pricing the marketplace itself embedded in the listing response
     /// (e.g. CSFloat's predicted/base price). Used as a fallback when no dedicated

@@ -20,7 +20,7 @@ public sealed class CsMarketApiClient(HttpClient httpClient, Func<string?> crede
     public Marketplace Marketplace => Marketplace.CsMarketApi;
 
     public async Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
-        string skinName, SkinWear wear, bool statTrak, string? credentialOverride = null, CancellationToken ct = default)
+        string skinName, SkinWear wear, bool statTrak, bool souvenir = false, string? credentialOverride = null, CancellationToken ct = default)
     {
         var apiKey = credentialOverride ?? credentialProvider();
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -33,7 +33,7 @@ public sealed class CsMarketApiClient(HttpClient httpClient, Func<string?> crede
             });
         }
 
-        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir: false);
+        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir);
 
         try
         {

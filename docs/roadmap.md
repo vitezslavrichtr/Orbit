@@ -21,6 +21,9 @@ feedback — see [Contributing](../CONTRIBUTING.md) if you'd like to help with s
 - [x] **Realized P&L tracking** — a Portfolio page with recorded sales, realized/unrealized P&L,
   ROI, win rate, and average hold time
 - [x] **Statistics page** — today/week/month/lifetime scan and trading breakdowns
+- [x] **Interactive Discord bot** — a persistent, auto-reconnecting bot that approves/rejects
+  pending purchases via message buttons, answers `/status` `/pause` `/resume` `/emergencystop`
+  slash commands, and sends daily summaries and heartbeat check-ins
 
 ## Version 2.x — Planned
 
@@ -30,12 +33,14 @@ feedback — see [Contributing](../CONTRIBUTING.md) if you'd like to help with s
   CSMarketAPI, beyond their current use for pricing and credential verification
 - [ ] **Advanced automation rules** — conditional logic beyond the current threshold-based safety
   gate (e.g. per-item or per-category rules)
-- [ ] **Interactive Discord bot** — approve/reject a pending purchase and get daily summaries or
-  scanner status directly from Discord, not just outbound alerts
+- [ ] **Multi-user Discord support** — the bot's DM/approval flow is already designed around a
+  recipient concept rather than a single hardcoded user; extending the Profile page to register
+  more than one recipient is the remaining piece
 
 ## Under consideration
 
-- An onboarding wizard for first-run setup
+- A dedicated first-run onboarding wizard (today, a "Getting Started" card on the Dashboard covers
+  the same ground more lightly: add an API key, review Safety settings, optionally connect Discord)
 - Cross-machine sync for settings and watchlists
 
 ## Feedback

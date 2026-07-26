@@ -18,7 +18,7 @@ public sealed class PriceEmpireClient(HttpClient httpClient, Func<string?> apiKe
     public Marketplace Marketplace => Marketplace.PriceEmpire;
 
     public async Task<MarketplaceResult<MarketReference>> GetReferencePriceAsync(
-        string skinName, SkinWear wear, bool statTrak, string? credentialOverride = null, CancellationToken ct = default)
+        string skinName, SkinWear wear, bool statTrak, bool souvenir = false, string? credentialOverride = null, CancellationToken ct = default)
     {
         var apiKey = credentialOverride ?? apiKeyProvider();
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -31,7 +31,7 @@ public sealed class PriceEmpireClient(HttpClient httpClient, Func<string?> apiKe
             });
         }
 
-        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir: false);
+        var marketHashName = MarketHashName.Build(skinName, wear, statTrak, souvenir);
 
         try
         {
@@ -96,6 +96,14 @@ public sealed class PriceEmpireClient(HttpClient httpClient, Func<string?> apiKe
         int sampleSize = TryGetInt(element, "count", "sample_size", "volume") ?? 0;
 
         if (median is null && recent is null) return null;
+
+        // PriceEmpire returns every price as an INTEGER NUMBER OF CENTS (confirmed against
+        // developers.pricempire.com: "All prices are returned in cents (integer)", e.g. 3800 = $38.00).
+        // Consuming these as whole dollars overstated every PriceEmpire value 100x — and since this
+        // feeds the averaged market median that can drive a Live+AutoBuy decision, an inflated median
+        // fabricates profit on genuinely unprofitable listings. Convert to dollars here.
+        median = median / 100m;
+        recent = recent / 100m;
 
         var sources = new List<string>();
         if (element.TryGetProperty("sources", out var sourcesEl) && sourcesEl.ValueKind == JsonValueKind.Object)

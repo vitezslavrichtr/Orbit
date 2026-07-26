@@ -66,5 +66,7 @@ public enum ActivityEventType
     // their meaning only if new values never reorder the ones above.
     PurchaseApprovalBlocked,
     WatchlistAlert,
-    NotificationDeliveryFailed
+    NotificationDeliveryFailed,
+    DiscordInteraction,
+    ScanStopped
 }

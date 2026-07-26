@@ -15,6 +15,7 @@ public sealed class ScanSnapshotRepository(IDbContextFactory<OrbitDbContext> con
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
         return await db.ScanSnapshots
+            .AsNoTracking()
             .OrderByDescending(s => s.ScanTimeUtc)
             .Take(count)
             .ToListAsync(ct);
@@ -25,7 +26,7 @@ public sealed class ScanSnapshotRepository(IDbContextFactory<OrbitDbContext> con
         string? skinNameContains, int take = 200, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var query = db.ScanSnapshots.AsQueryable();
+        var query = db.ScanSnapshots.AsNoTracking();
 
         if (minPrice is { } minP) query = query.Where(s => s.ListedPrice >= minP);
         if (maxPrice is { } maxP) query = query.Where(s => s.ListedPrice <= maxP);
@@ -40,7 +41,7 @@ public sealed class ScanSnapshotRepository(IDbContextFactory<OrbitDbContext> con
     public async Task<List<ScanSnapshotEntity>> GetSinceAsync(DateTime? sinceUtc, CancellationToken ct = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(ct);
-        var query = db.ScanSnapshots.AsQueryable();
+        var query = db.ScanSnapshots.AsNoTracking();
         if (sinceUtc is { } since) query = query.Where(s => s.ScanTimeUtc >= since);
         return await query.ToListAsync(ct);
     }

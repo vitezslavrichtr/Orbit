@@ -22,7 +22,8 @@ public sealed class ScanEngine(
     ActivityLogRepository activityLog,
     BlacklistRepository blacklistRepository,
     WatchlistRepository watchlistRepository,
-    PurchaseExecutor purchaseExecutor) : IAsyncDisposable
+    PurchaseExecutor purchaseExecutor,
+    PurchaseGate purchaseGate) : IAsyncDisposable
 {
     // Raw per-sale sales history, keyed by market_hash_name — the same regardless of which
     // listing/float is being priced, so it's shared across every listing of that skin.
@@ -32,25 +33,41 @@ public sealed class ScanEngine(
     // skin+wear+stattrak (float doesn't factor into a broad "current asking price" signal).
     private readonly ConcurrentDictionary<string, (decimal MedianPrice, int SampleSize, IReadOnlyList<string> Sources, DateTimeOffset ExpiresAt)> _marketMedianCache = new();
 
+    // Skins no configured price source could price, with the time to retry — so a skin that's thin
+    // or absent on every market isn't re-fanned-out (up to 3 real HTTP calls, each behind a 500ms
+    // rate-limit gate) for every listing of that skin on every scan. Mirrors the failure-caching
+    // GetSalesEstimateAsync already does for sales history.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _unpriceableSkinRetryAt = new();
+
     private static readonly TimeSpan SalesHistoryCacheTtl = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan MarketMedianCacheTtl = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan PriceSourceRetryDelay = TimeSpan.FromMinutes(5);
 
     private bool _fallbackNoticeLoggedThisScan;
 
-    // "listingId:price" pairs already snapshotted this session; a listing is only re-saved
-    // when its price changes. Cleared on Stop.
+    // "listingId:price" pairs already snapshotted this session; a listing is only re-saved when its
+    // price changes. Bounded (not just cleared on Stop) so a multi-day unattended run can't grow it
+    // without limit — the same cap NotificationCoordinator applies to its twin dedup set.
+    private const int MaxSnapshottedListingKeys = 20_000;
     private readonly ConcurrentDictionary<string, byte> _snapshottedListings = new();
 
+    // Serializes every lifecycle transition (Start/Stop and the loop's own emergency-stop
+    // teardown) so the IsRunning check-and-set plus the _loopCts/_loopTask swap is atomic across
+    // the two threads that can drive it: the WPF UI thread (dashboard Start/Stop) and Discord.Net
+    // gateway threads (/pause, /resume, /emergencystop). Without it a double Start could spawn two
+    // loops and orphan one, and a Stop racing the loop's own teardown could Cancel() a disposed CTS.
+    private readonly SemaphoreSlim _stateGate = new(1, 1);
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
+    private volatile bool _isRunning;
 
-    public bool IsRunning { get; private set; }
+    public bool IsRunning => _isRunning;
 
     public event EventHandler<ListingEvaluatedEventArgs>? ListingEvaluated;
     public event EventHandler<ScanCompletedEventArgs>? ScanCompleted;
     public event EventHandler<ScanErrorEventArgs>? ScanError;
     public event EventHandler<WatchlistAlertEventArgs>? WatchlistAlertRaised;
+    public event EventHandler<ScanRunningStateChangedEventArgs>? RunningStateChanged;
 
     // Per-entry cooldown so a watched skin that keeps matching every scan alerts at most once
     // per window instead of firing a notification every 30 seconds.
@@ -62,38 +79,179 @@ public sealed class ScanEngine(
         remove => purchaseExecutor.PurchaseOccurred -= value;
     }
 
-    public Task StartAsync()
+    /// <param name="source">Who's starting the scanner — "Dashboard" for the Start/Stop button,
+    /// "Discord" for a /resume command. Purely descriptive: forwarded verbatim on
+    /// RunningStateChanged so a listener (the Dashboard) can react differently depending on
+    /// whether IT was the one that made this call or something else did.</param>
+    public async Task StartAsync(ScanTrigger source = ScanTrigger.Dashboard)
     {
-        if (IsRunning) return Task.CompletedTask;
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        var started = false;
+        try
+        {
+            if (_isRunning) return;
 
-        _loopCts = new CancellationTokenSource();
-        IsRunning = true;
-        _loopTask = RunLoopAsync(_loopCts.Token);
-        return Task.CompletedTask;
+            // Dispose any CancellationTokenSource left over from a previous run before replacing it,
+            // so repeated start/stop cycles don't leak one CTS per start.
+            _loopCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _loopCts = cts;
+            _isRunning = true;
+
+            // Run the loop on the thread pool, NOT inline on the caller's context. Started from the
+            // dashboard the caller is the WPF UI thread; without this the loop would capture the
+            // dispatcher SynchronizationContext and every continuation (including its parked
+            // Task.Delay) would resume on the UI thread — so at exit, when OnExit blocks the UI
+            // thread awaiting DisposeAsync, the loop's cancellation continuation could never run and
+            // the process would hang forever. On the pool the loop always completes on Cancel().
+            _loopTask = Task.Run(() => RunLoopAsync(cts.Token));
+
+            // The loop body is fully guarded, but if it ever faults OUTSIDE that region (e.g. the
+            // opening ScanStarted log throws on a momentarily-locked DB) the task would fault with
+            // IsRunning stuck true and the Dashboard wedged on "Scanning…". Self-heal instead.
+            _ = _loopTask.ContinueWith(
+                t => OnLoopFaulted(t.Exception),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+
+            started = true;
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        // Raise outside the gate: a handler must never be able to re-enter a lifecycle method and
+        // deadlock on the semaphore.
+        if (started)
+            RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(true, source));
     }
 
-    public async Task StopAsync()
+    public async Task StopAsync(ScanTrigger source = ScanTrigger.Dashboard)
     {
-        if (!IsRunning) return;
-        _loopCts?.Cancel();
-        if (_loopTask is not null)
+        CancellationTokenSource? cts;
+        Task? loopTask;
+
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            try { await _loopTask; } catch (OperationCanceledException) { /* expected on stop */ }
+            if (!_isRunning) return;
+            // Snapshot the loop handles under the gate, then release BEFORE awaiting the loop:
+            // holding the gate across `await loopTask` would deadlock against the loop's own
+            // emergency-stop teardown, which needs the same gate.
+            cts = _loopCts;
+            loopTask = _loopTask;
         }
-        IsRunning = false;
-        _snapshottedListings.Clear();
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        // The loop may have disposed this CTS already via its own emergency-stop teardown; Cancel()
+        // on a disposed CTS throws, and that's a benign "already stopping" signal, not an error.
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { /* loop already tore down */ }
+
+        if (loopTask is not null)
+        {
+            // Swallow everything: cancellation is expected, and a loop that faulted for any other
+            // reason has already stopped — StopAsync only needs to guarantee it's done, and must
+            // never rethrow a stored fault (that would make the Stop button itself throw).
+            try { await loopTask.ConfigureAwait(false); } catch { /* loop is terminal either way */ }
+        }
+
+        await ApplyStoppedStateAsync(source).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The single owner of "the scanner is now stopped" teardown: flips IsRunning, clears the
+    /// per-session snapshot dedup set, disposes the loop CTS, logs, and — crucially — raises
+    /// RunningStateChanged so every listener (Dashboard button, Discord) resyncs. Both the manual
+    /// StopAsync path AND the loop's own emergency-stop exit funnel through here so neither can
+    /// leave the UI believing the scanner is still running (or leak the CTS). Idempotent: the
+    /// IsRunning guard makes a second call (e.g. StopAsync resuming after the loop already tore
+    /// itself down on emergency stop) a no-op.
+    /// </summary>
+    private async Task ApplyStoppedStateAsync(ScanTrigger source)
+    {
+        var raise = false;
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_isRunning) return;
+            _isRunning = false;
+            _snapshottedListings.Clear();
+            _loopCts?.Dispose();
+            _loopCts = null;
+            raise = true;
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        if (!raise) return;
+
+        // Teardown must never throw — it runs from the loop's own fault path too, and a failure to
+        // write the "stopped" line can't be allowed to leave IsRunning cleared but the resync event
+        // unraised. RunLoopAsync logs "Scanning started." on entry; this is the other half of that
+        // pair, so a manual Stop (or the app exiting mid-scan) still leaves a trace.
+        try
+        {
+            await activityLog.LogAsync(ActivityEventType.ScanStopped, "Scanning stopped.").ConfigureAwait(false);
+        }
+        catch { /* logging is best-effort during teardown */ }
+
+        RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(false, source));
+    }
+
+    /// <summary>
+    /// Backstop for a loop task that faulted outside its own guarded region (it shouldn't, but a
+    /// rooted faulted task would otherwise sit with IsRunning stuck true and never resurface).
+    /// Fire-and-forget on a thread-pool thread.
+    /// </summary>
+    private void OnLoopFaulted(AggregateException? error) => _ = ResetAfterFaultAsync(error);
+
+    private async Task ResetAfterFaultAsync(AggregateException? error)
+    {
+        try
+        {
+            var baseError = error?.GetBaseException();
+            if (baseError is not null and not OperationCanceledException)
+                ScanError?.Invoke(this, new ScanErrorEventArgs($"Scan loop stopped unexpectedly: {baseError.Message}", baseError));
+            await ApplyStoppedStateAsync(ScanTrigger.LoopFault).ConfigureAwait(false);
+        }
+        catch { /* fault recovery must never itself throw */ }
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
     {
-        await activityLog.LogAsync(ActivityEventType.ScanStarted, "Scanning started.", ct);
+        try
+        {
+            await activityLog.LogAsync(ActivityEventType.ScanStarted, "Scanning started.", ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await ApplyStoppedStateAsync(ScanTrigger.Cancelled).ConfigureAwait(false);
+            return;
+        }
+        catch (Exception ex)
+        {
+            // The first thing the loop does is a DB write; if the DB is momentarily locked the
+            // instant the user hits Start, don't fault the whole task (that would wedge
+            // IsRunning=true). Surface it and tear down cleanly so Start can simply be retried.
+            ScanError?.Invoke(this, new ScanErrorEventArgs($"Could not start scanning: {ex.Message}", ex));
+            await ApplyStoppedStateAsync(ScanTrigger.StartupFault).ConfigureAwait(false);
+            return;
+        }
 
         while (!ct.IsCancellationRequested)
         {
             if (settingsService.SafetySettings.EmergencyStop)
             {
                 await activityLog.LogAsync(ActivityEventType.EmergencyStopTriggered, "Scan loop halted: emergency stop is active.", ct);
-                IsRunning = false;
+                // Funnel through the same teardown as a manual stop so the UI/Discord resync and
+                // the CTS is disposed — previously this set IsRunning=false inline and returned,
+                // leaving the Dashboard button stuck on "running" and a later Stop click a no-op.
+                await ApplyStoppedStateAsync(ScanTrigger.EmergencyStop);
                 return;
             }
 
@@ -130,6 +288,10 @@ public sealed class ScanEngine(
     private async Task RunSingleScanAsync(CancellationToken ct)
     {
         _fallbackNoticeLoggedThisScan = false;
+        // Reclaim expired price-cache entries once per scan so a multi-day run's resident set tracks
+        // recently-active skins, not every skin ever seen (an expired entry is re-fetched on access
+        // anyway, so dropping it costs nothing).
+        PruneExpiredPriceCaches();
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var listingsResult = await csFloatClient.GetActiveListingsAsync(settingsService.FilterCriteria, ct);
 
@@ -148,10 +310,13 @@ public sealed class ScanEngine(
 
         var listings = ((MarketplaceResult<IReadOnlyList<Listing>>.Success)listingsResult).Value;
 
-        var purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
-        var spentToday = await purchaseRepository.GetSpentTodayAsync(settingsService.SafetySettings.TradeMode, ct);
-        var purchasesToday = await purchaseRepository.GetPurchaseCountTodayAsync(settingsService.SafetySettings.TradeMode, ct);
         var watchEntries = await watchlistRepository.GetEnabledAsync(ct);
+
+        // Load the blacklist once per scan into an in-memory set (mirroring watchEntries above)
+        // instead of opening a fresh DbContext + querying per listing — at hundreds of listings a
+        // scan that was hundreds of context creations + connection opens collapses to one.
+        var blacklist = await blacklistRepository.GetAllAsync(ct);
+        var blacklistKeys = new HashSet<string>(blacklist.Select(b => b.SkinNameOrAssetId), StringComparer.Ordinal);
 
         int matched = 0, purchased = 0;
         var snapshots = new List<ScanSnapshotEntity>();
@@ -162,7 +327,7 @@ public sealed class ScanEngine(
         {
             ct.ThrowIfCancellationRequested();
 
-            if (await blacklistRepository.IsBlacklistedAsync(listing.SkinName, listing.AssetId, ct)) continue;
+            if (blacklistKeys.Contains(listing.SkinName) || blacklistKeys.Contains(listing.AssetId)) continue;
 
             var reference = await GetReferencePriceAsync(listing, ct);
             if (reference is null) continue;
@@ -180,6 +345,11 @@ public sealed class ScanEngine(
             var snapshotKey = $"{listing.Id}:{listing.ListedPrice}";
             if (_snapshottedListings.TryAdd(snapshotKey, 0))
             {
+                // Hard-cap the dedup set so a days/weeks-long run can't grow it without bound.
+                // Wholesale clear (vs LRU) matches NotificationCoordinator's twin set — the only
+                // cost is a listing seen long ago being re-snapshotted once, which is harmless.
+                if (_snapshottedListings.Count > MaxSnapshottedListingKeys) _snapshottedListings.Clear();
+
                 snapshots.Add(new ScanSnapshotEntity
                 {
                     Marketplace = listing.Marketplace,
@@ -201,21 +371,12 @@ public sealed class ScanEngine(
             }
 
             if (purchasesThisScan >= settingsService.ScanSettings.MaxPurchasesPerScan) continue;
-            if (purchasesToday + purchasesThisScan >= settingsService.ScanSettings.MaxPurchasesPerDay) continue;
 
-            var safetyResult = SafetyGuard.Evaluate(
-                settingsService.SafetySettings, listing, profit, reference, purchasedOrPending, spentToday);
+            var candidateResult = await TryPurchaseCandidateAsync(listing, ct);
+            if (candidateResult.Entity is null) continue;
 
-            if (!safetyResult.Passed) continue;
-
-            if (await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct) is var refreshedIds
-                && refreshedIds.Contains(listing.AssetId)) continue;
-
-            await purchaseExecutor.HandleApprovedCandidateAsync(listing, profit, settingsService.SafetySettings, ct);
             purchasesThisScan++;
             purchased++;
-            spentToday += listing.ListedPrice;
-            purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
         }
 
         if (snapshots.Count > 0)
@@ -237,6 +398,57 @@ public sealed class ScanEngine(
             $"Scan completed: {listings.Count} listings, {matched} matched filters, {purchased} purchases.", ct);
         ScanCompleted?.Invoke(this, new ScanCompletedEventArgs(listings.Count, matched, purchased, scanTime));
     }
+
+    /// <summary>
+    /// Runs a single candidate through every safety guardrail the scan loop itself applies —
+    /// blacklist, the daily purchase cap, dedup against already-purchased/pending assets, and
+    /// every check in <see cref="SafetyGuard"/> — then hands it to PurchaseExecutor if it passes.
+    /// This is the exact same pipeline RunSingleScanAsync uses for a freshly matched listing,
+    /// exposed publicly so a manual trigger (the Discord "Buy Now" button) can request a purchase
+    /// without re-implementing, and therefore risking drifting from, any of those checks.
+    ///
+    /// Takes only the Listing — never a caller-supplied profit/reference — and always recomputes
+    /// pricing fresh right here. A Discord "Buy Now" click can arrive minutes after the alert was
+    /// sent; trusting the profit/liquidity numbers from when the alert was built would let
+    /// SafetyGuard pass a candidate that no longer clears the user's own thresholds. Every other
+    /// piece of safety state (spend, purchase count, already-purchased assets) is likewise re-read
+    /// fresh on every call.
+    ///
+    /// The whole check-then-act sequence is serialized by the shared <see cref="PurchaseGate"/>:
+    /// before this method existed, HandleApprovedCandidateAsync was only ever reached from the scan
+    /// loop's own single sequential task, so two purchase attempts for the same asset interleaving
+    /// before either committed was structurally impossible. Exposing this method to a second,
+    /// independent caller (a Discord button click) reintroduces that race unless calls are
+    /// serialized. The gate is shared with PurchaseExecutor.ConfirmPendingAsync so an auto-buy and
+    /// a manual approval can't both pass the daily-spend guard against the same stale read either.
+    /// </summary>
+    public Task<CandidatePurchaseResult> TryPurchaseCandidateAsync(Listing listing, CancellationToken ct = default) =>
+        purchaseGate.RunExclusiveAsync(async () =>
+        {
+            if (await blacklistRepository.IsBlacklistedAsync(listing.SkinName, listing.AssetId, ct))
+                return CandidatePurchaseResult.Blocked("This item is blacklisted.");
+
+            var reference = await GetReferencePriceAsync(listing, ct);
+            if (reference is null)
+                return CandidatePurchaseResult.Blocked("Could not refresh pricing for this listing — try again shortly.");
+
+            var profit = ProfitCalculator.Calculate(listing, reference, settingsService.FeeSchedule);
+            var safety = settingsService.SafetySettings;
+
+            var purchasesToday = await purchaseRepository.GetPurchaseCountTodayAsync(safety.TradeMode, ct);
+            if (purchasesToday >= settingsService.ScanSettings.MaxPurchasesPerDay)
+                return CandidatePurchaseResult.Blocked("The daily purchase limit has already been reached.");
+
+            var purchasedOrPending = await purchaseRepository.GetPurchasedOrPendingAssetIdsAsync(ct);
+            var spentToday = await purchaseRepository.GetSpentTodayAsync(safety.TradeMode, ct);
+
+            var safetyResult = SafetyGuard.Evaluate(safety, listing, profit, reference, purchasedOrPending, spentToday);
+            if (!safetyResult.Passed)
+                return CandidatePurchaseResult.Blocked(string.Join("; ", safetyResult.FailureReasons));
+
+            var entity = await purchaseExecutor.HandleApprovedCandidateAsync(listing, profit, safety, ct);
+            return CandidatePurchaseResult.Ok(entity);
+        }, ct);
 
     /// <summary>
     /// Resolves the reference price for a listing: a float-matched recent-sales estimate
@@ -323,14 +535,24 @@ public sealed class ScanEngine(
     private async Task<(decimal MedianPrice, int SampleSize, IReadOnlyList<string> Sources)?> GetMarketMedianAsync(
         Listing listing, CancellationToken ct)
     {
-        var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}";
-        if (_marketMedianCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        // Souvenir is part of the key: a Souvenir item and its ordinary variant share the same
+        // skin+wear+stattrak but trade at wildly different prices, so they must not collide on one
+        // cache entry or be asked the same (souvenir-blind) question.
+        var cacheKey = $"{listing.SkinName}|{listing.Wear}|{listing.StatTrak}|{listing.Souvenir}";
+        var now = DateTimeOffset.UtcNow;
+        if (_marketMedianCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > now)
         {
             return (cached.MedianPrice, cached.SampleSize, cached.Sources);
         }
+        // A skin nothing could price stays unpriceable for a short retry window — don't re-fan-out
+        // the (up to 3 rate-limited HTTP) sources for every listing of it, every scan, until then.
+        if (_unpriceableSkinRetryAt.TryGetValue(cacheKey, out var retryAt) && retryAt > now)
+        {
+            return null;
+        }
 
         var results = await Task.WhenAll(priceSources.Select(source =>
-            source.GetReferencePriceAsync(listing.SkinName, listing.Wear, listing.StatTrak, ct: ct)));
+            source.GetReferencePriceAsync(listing.SkinName, listing.Wear, listing.StatTrak, listing.Souvenir, ct: ct)));
 
         var successes = results.OfType<MarketplaceResult<MarketReference>.Success>().Select(s => s.Value).ToList();
 
@@ -341,8 +563,13 @@ public sealed class ScanEngine(
 
             if (listing.EmbeddedReference is { } embedded)
             {
+                // Cache the embedded fallback (short retry TTL) so the next listing of this skin is a
+                // cache hit instead of another full source fan-out.
+                _marketMedianCache[cacheKey] = (embedded.MedianPrice, embedded.SampleSize, embedded.Sources, now + PriceSourceRetryDelay);
                 return (embedded.MedianPrice, embedded.SampleSize, embedded.Sources);
             }
+            // Nothing to serve at all — remember that for the retry window so we stop re-fanning-out.
+            _unpriceableSkinRetryAt[cacheKey] = now + PriceSourceRetryDelay;
             return null;
         }
 
@@ -350,8 +577,23 @@ public sealed class ScanEngine(
         var sampleSize = successes.Sum(r => r.SampleSize);
         var marketSources = successes.SelectMany(r => r.Sources).Distinct().ToList();
 
-        _marketMedianCache[cacheKey] = (medianPrice, sampleSize, marketSources, DateTimeOffset.UtcNow + MarketMedianCacheTtl);
+        _marketMedianCache[cacheKey] = (medianPrice, sampleSize, marketSources, now + MarketMedianCacheTtl);
         return (medianPrice, sampleSize, marketSources);
+    }
+
+    /// <summary>Drops price-cache entries whose TTL has already lapsed. Called once per scan so the
+    /// resident set tracks the recently-active skin working set rather than every skin ever seen
+    /// over a multi-day run. Removing an expired entry is behaviourally free — the next access would
+    /// re-fetch it either way.</summary>
+    private void PruneExpiredPriceCaches()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (key, value) in _salesHistoryCache)
+            if (value.ExpiresAt <= now) _salesHistoryCache.TryRemove(key, out _);
+        foreach (var (key, value) in _marketMedianCache)
+            if (value.ExpiresAt <= now) _marketMedianCache.TryRemove(key, out _);
+        foreach (var (key, value) in _unpriceableSkinRetryAt)
+            if (value <= now) _unpriceableSkinRetryAt.TryRemove(key, out _);
     }
 
     /// <summary>
@@ -390,7 +632,11 @@ public sealed class ScanEngine(
 
     public async ValueTask DisposeAsync()
     {
-        await StopAsync();
+        // ConfigureAwait(false) throughout the teardown chain so that when OnExit blocks the UI
+        // thread on this DisposeAsync, none of its continuations need the (blocked) UI thread.
+        await StopAsync().ConfigureAwait(false);
         _loopCts?.Dispose();
+        _stateGate.Dispose();
+        // PurchaseGate is a DI-owned singleton shared with PurchaseExecutor — not ours to dispose.
     }
 }

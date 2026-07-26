@@ -144,6 +144,20 @@ public class SafetyGuardTests
         Assert.Contains(result.FailureReasons, r => r.Contains("Historical sales"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void Evaluate_NonPositiveListedPrice_Fails(decimal price)
+    {
+        // Defense in depth: a $0 (or negative) "listing" from a malformed marketplace response
+        // must never clear the buy path, even with every other guard wide open.
+        var settings = new SafetySettings { MinProfitPercent = 0m, MinLiquidity = 0, MinHistoricalSales = 0 };
+        var result = SafetyGuard.Evaluate(settings, MakeListing(price: price), MakeProfit(profitPercent: 1000m), MakeReference(), NoExisting, spentToday: 0m);
+
+        Assert.False(result.Passed);
+        Assert.Contains(result.FailureReasons, r => r.Contains("not a valid, positive price"));
+    }
+
     [Fact]
     public void Evaluate_MultipleFailures_ReportsAllReasons()
     {

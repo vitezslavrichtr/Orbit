@@ -48,6 +48,14 @@ public static class ServiceCollectionExtensions
             })
             .AddHttpMessageHandler(() => new RateLimitedHandler(TimeSpan.FromMilliseconds(500)));
 
+        // Exchange rates: no BaseAddress (the two upstreams are on different hosts) and no
+        // rate-limit handler — this fires a couple of times an hour at most, not per listing.
+        services.AddHttpClient(nameof(FxRateClient), client => client.Timeout = requestTimeout);
+
+        services.AddSingleton(sp => new FxRateClient(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(FxRateClient)),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FxRateClient>>()));
+
         services.AddSingleton<IPriceSource>(sp =>
         {
             var httpFactory = sp.GetRequiredService<IHttpClientFactory>();

@@ -21,6 +21,9 @@ public sealed record StatisticsSummary(
     decimal AverageOpportunityProfitPercent,
     decimal BestTradeProfit,
     string? BestTradeLabel,
+    // True when BestTrade is an actual realized SALE. False means it's the best opportunity SEEN
+    // (a hypothetical), which must not be presented as a completed trade.
+    bool BestTradeIsRealized,
     IReadOnlyList<BreakdownItem> MarketplaceBreakdown,
     IReadOnlyList<BreakdownItem> TopSkins);
 
@@ -60,6 +63,7 @@ public sealed class StatisticsService(
         decimal bestProfit = 0m;
         string? bestLabel = null;
         var sold = buys.Where(p => p.Status == PurchaseStatus.Sold).ToList();
+        var bestIsRealized = sold.Count > 0;
         if (sold.Count > 0)
         {
             var best = sold
@@ -93,14 +97,18 @@ public sealed class StatisticsService(
         return new StatisticsSummary(
             period, totalScans, listingsScanned, snaps.Count, avgScanMs,
             acquired, attempts, successRate, avgProfit, avgProfitPct,
-            bestProfit, bestLabel, marketplaceBreakdown, topSkins);
+            bestProfit, bestLabel, bestIsRealized, marketplaceBreakdown, topSkins);
     }
 
+    // "Today/Week/Month" are the user's LOCAL calendar windows, so the boundary is local
+    // midnight expressed as the equivalent UTC instant (stored timestamps are UTC). Using
+    // DateTime.UtcNow.Date instead made the windows reset at UTC midnight — up to a couple of
+    // hours off the user's actual midnight — so activity near midnight landed in the wrong bucket.
     private static DateTime? CutoffFor(StatsPeriod period) => period switch
     {
-        StatsPeriod.Today => DateTime.UtcNow.Date,
-        StatsPeriod.Week => DateTime.UtcNow.Date.AddDays(-6),
-        StatsPeriod.Month => DateTime.UtcNow.Date.AddDays(-29),
+        StatsPeriod.Today => DateTime.Today.ToUniversalTime(),
+        StatsPeriod.Week => DateTime.Today.AddDays(-6).ToUniversalTime(),
+        StatsPeriod.Month => DateTime.Today.AddDays(-29).ToUniversalTime(),
         _ => null,
     };
 }

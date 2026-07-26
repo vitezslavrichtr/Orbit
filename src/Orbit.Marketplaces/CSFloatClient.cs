@@ -307,6 +307,16 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
         if (!el.TryGetProperty("price", out var priceEl)) return null;
         if (!el.TryGetProperty("item", out var itemEl)) return null;
 
+        // CSFloat prices are in cents. Reject the listing outright if the price is missing,
+        // non-numeric, or non-positive instead of silently defaulting to $0 — a $0 "listing"
+        // is not a real, buyable price and, with an absolute-profit filter, would look like
+        // free money. The ValueKind guard matters: JsonElement.TryGetDecimal THROWS (not returns
+        // false) on a Null/String element, so a single "price": null listing would otherwise abort
+        // the whole batch parse. Mirrors TryParseRecentSale's handling of an unparseable price.
+        if (priceEl.ValueKind != System.Text.Json.JsonValueKind.Number
+            || !priceEl.TryGetDecimal(out var cents) || cents <= 0) return null;
+        var priceDecimal = cents / 100m;
+
         var marketHashName = itemEl.TryGetProperty("market_hash_name", out var mhnEl) ? mhnEl.GetString() ?? "" : "";
         if (marketHashName.Length == 0) return null;
 
@@ -318,8 +328,16 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
         double? floatValue = itemEl.TryGetProperty("float_value", out var floatEl) && floatEl.TryGetDouble(out var f) ? f : null;
         var assetId = itemEl.TryGetProperty("asset_id", out var assetEl) ? assetEl.GetString() ?? idEl.GetString()! : idEl.GetString()!;
 
-        // CSFloat prices are in cents.
-        var priceDecimal = priceEl.TryGetDecimal(out var cents) ? cents / 100m : 0m;
+        int? paintSeed = itemEl.TryGetProperty("paint_seed", out var seedEl) && seedEl.TryGetInt32(out var seed) ? seed : null;
+        string? inspectUrl = itemEl.TryGetProperty("inspect_link", out var inspectEl) ? inspectEl.GetString() : null;
+        string? iconUrl = BuildIconUrl(itemEl);
+        var stickers = itemEl.TryGetProperty("stickers", out var stickersEl) && stickersEl.ValueKind == JsonValueKind.Array
+            ? stickersEl.EnumerateArray()
+                .Select(s => s.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .ToList()
+            : (IReadOnlyList<string>)[];
 
         return new Listing
         {
@@ -331,11 +349,26 @@ public sealed class CSFloatClient(HttpClient httpClient, Func<string?> apiKeyPro
             Float = floatValue,
             StatTrak = statTrak,
             Souvenir = souvenir,
+            Stickers = stickers,
             ListedPrice = priceDecimal,
             Currency = "USD",
             SeenAt = DateTimeOffset.UtcNow,
+            InspectUrl = inspectUrl,
+            IconUrl = iconUrl,
+            PaintSeed = paintSeed,
             EmbeddedReference = TryParseEmbeddedReference(el, itemEl, skinName, wear),
         };
+    }
+
+    /// <summary>CSFloat's item.icon_url is a bare Steam economy image hash, not a full URL.</summary>
+    private static string? BuildIconUrl(JsonElement itemEl)
+    {
+        if (!itemEl.TryGetProperty("icon_url", out var iconEl)) return null;
+        var hash = iconEl.GetString();
+        if (string.IsNullOrWhiteSpace(hash)) return null;
+        return hash.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? hash
+            : $"https://community.cloudflare.steamstatic.com/economy/image/{hash}";
     }
 
     /// <summary>

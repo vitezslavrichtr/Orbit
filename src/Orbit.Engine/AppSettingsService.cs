@@ -42,6 +42,12 @@ public sealed class AppSettingsService(SettingsRepository settingsRepository, Ac
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Updates just DisplayCurrency, carrying every other ScanSettings field through
+    /// unchanged — `with` handles that structurally, so adding a property to ScanSettings can never
+    /// make this method silently reset it.</summary>
+    public Task SetDisplayCurrencyAsync(string currency, CancellationToken ct = default) =>
+        SaveScanSettingsAsync(ScanSettings with { DisplayCurrency = currency }, ct);
+
     public async Task SaveSafetySettingsAsync(SafetySettings settings, CancellationToken ct = default)
     {
         SafetySettings = settings;

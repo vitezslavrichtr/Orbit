@@ -6,6 +6,80 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:SettingsViewModel}">
+    <UserControl.Resources>
+        <!-- One suggestion row (icon + full skin name) for the catalog autocomplete, defined once
+             and used by BOTH the Blacklist and the Watchlist picker. The hosting ItemsControl sets
+             its DataContext to a SkinSearchViewModel, so SelectCommand below resolves against
+             whichever picker is open. -->
+        <DataTemplate x:Key="SkinSuggestionItemTemplate">
+            <Button Cursor="Hand"
+                    Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                    CommandParameter="{Binding}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="8,5">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#2A2B2D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="{Binding Image}" Width="44" Height="33" Stretch="Uniform" Margin="0,0,10,0" />
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
+        <!--
+            The Filters tab has THREE skin-name inputs — the Skin filter, the Blacklist and the
+            Watchlist — and they were laid out identically: an empty text box under an uppercase
+            label inside the same card. Nothing on screen said which one spends money, which one
+            blocks it, and which one only sends a notification, so the Skin filter and the Watchlist
+            in particular read as the same feature twice.
+
+            Three things now separate them, and all three are load-bearing rather than decoration:
+            a role badge next to the card title, a one-line hint saying what the card does (and
+            whether it needs Save), and a ghost placeholder inside each box so they differ in
+            exactly the state where they used to be indistinguishable — empty.
+        -->
+        <Style x:Key="RoleBadgeStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="RoleBadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeLabel}" />
+            <Setter Property="FontFamily" Value="{StaticResource ManropeExtraBoldFontFamily}" />
+        </Style>
+
+        <!-- One-line "what does this card actually do" line under a card title. -->
+        <Style x:Key="CardHintStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+            <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- Ghost text overlaid on an empty field. Each instance binds Visibility to the same
+             property the TextBox is bound to, so it clears the moment the user types. Not part of
+             FieldTextBoxStyle because that would need a converter reference from Theme/Styles.xaml,
+             which is merged before App.xaml declares the converters and so cannot see them. -->
+        <Style x:Key="FieldPlaceholderStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="11,0,11,0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -79,11 +153,11 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MIN PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MIN PRICE (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MinPrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MAX PRICE (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxPrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                         </Grid>
@@ -92,7 +166,7 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MIN PROFIT ($)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MIN PROFIT (USD)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MinProfit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -107,11 +181,32 @@
                     </StackPanel>
                 </Border>
 
+                <!-- The Skin FILTER: narrows what Orbit evaluates and is allowed to buy. The partial
+                     match is the feature here — "AK-47" meaning "any AK-47" is what makes it useful
+                     for scoping a scan. That is the opposite of the Watchlist further down, which
+                     matches one exact skin and only ever notifies. -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="Skin" Style="{StaticResource KickerStyle}" />
-                        <TextBlock Text="NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
-                        <TextBox Text="{Binding SkinNameContains, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Skin Filter" Style="{StaticResource KickerStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource RoleBadgeStyle}" Background="{StaticResource AccentBlueBrush}"
+                                    BorderBrush="{StaticResource AccentBlueBrush}">
+                                <TextBlock Text="LIMITS BUYING" Style="{StaticResource RoleBadgeTextStyle}"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,0,0,12"
+                                   Text="Restricts which listings Orbit scores and may buy. Needs Save Changes." />
+
+                        <TextBlock Text="NAME CONTAINS &#8212; PARTIAL MATCH" Style="{StaticResource FieldLabelStyle}" />
+                        <Grid>
+                            <TextBox Text="{Binding SkinNameContains, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            <TextBlock Style="{StaticResource FieldPlaceholderStyle}"
+                                       Text="Any part of a name &#8212; &quot;AK-47&quot; keeps every AK-47 skin"
+                                       Visibility="{Binding SkinNameContains, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,6,0,12"
+                                   Text="Empty means every skin. To be alerted about one exact skin without buying it, use the Watchlist below instead." />
 
                         <TextBlock Text="WEAR" Style="{StaticResource FieldLabelStyle}" />
                         <ItemsControl ItemsSource="{Binding Wears}" Margin="0,0,0,12">
@@ -143,50 +238,40 @@
                      scan engine, and take effect immediately — no Save needed. -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="Blacklist" Style="{StaticResource KickerStyle}" />
-                        <TextBlock Text="SKIN NAME OR ASSET ID (APPLIES IMMEDIATELY)" Style="{StaticResource FieldLabelStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Blacklist" Style="{StaticResource KickerStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource RoleBadgeStyle}" Background="Transparent"
+                                    BorderBrush="{StaticResource DangerRedBrush}">
+                                <TextBlock Text="BLOCKS BUYING" Style="{StaticResource RoleBadgeTextStyle}"
+                                           Foreground="{StaticResource DangerRedBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,0,0,12"
+                                   Text="Orbit skips these outright &#8212; never scored, never bought. Applies immediately, no Save needed." />
+
+                        <TextBlock Text="SKIN NAME OR ASSET ID" Style="{StaticResource FieldLabelStyle}" />
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="BlacklistInputBox" Grid.Column="0"
-                                     Text="{Binding NewBlacklistEntry, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                                     Text="{Binding BlacklistSearch.Query, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
+                            <TextBlock Grid.Column="0" Style="{StaticResource FieldPlaceholderStyle}"
+                                       Text="Pick a skin, or paste a single asset id"
+                                       Visibility="{Binding BlacklistSearch.Query, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}" />
                             <Button Grid.Column="2" Content="Add" Style="{StaticResource GhostButtonStyle}" Command="{Binding AddBlacklistEntryCommand}" />
 
                             <!-- Skin-name autocomplete: icon + full name, click to fill the input.
-                                 Space-insensitive ("hyperbeast" finds "AWP | Hyper Beast"). -->
-                            <Popup IsOpen="{Binding IsSuggestionsOpen, Mode=TwoWay}" StaysOpen="False"
+                                 Space-insensitive ("hyperbeast" finds "AWP | Hyper Beast"). Row markup
+                                 is the shared SkinSuggestionItemTemplate — the Watchlist uses the same. -->
+                            <Popup IsOpen="{Binding BlacklistSearch.IsOpen, Mode=TwoWay}" StaysOpen="False"
                                    PlacementTarget="{Binding ElementName=BlacklistInputBox}" Placement="Bottom"
                                    VerticalOffset="4" AllowsTransparency="True"
                                    Width="{Binding ActualWidth, ElementName=BlacklistInputBox}">
                                 <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="#2F3033" BorderThickness="1"
                                         CornerRadius="10" Padding="4">
-                                    <ItemsControl ItemsSource="{Binding BlacklistSuggestions}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Button Cursor="Hand"
-                                                        Command="{Binding DataContext.SelectSuggestionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                        CommandParameter="{Binding}">
-                                                    <Button.Template>
-                                                        <ControlTemplate TargetType="Button">
-                                                            <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="8,5">
-                                                                <ContentPresenter />
-                                                            </Border>
-                                                            <ControlTemplate.Triggers>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter TargetName="Bg" Property="Background" Value="#2A2B2D" />
-                                                                </Trigger>
-                                                            </ControlTemplate.Triggers>
-                                                        </ControlTemplate>
-                                                    </Button.Template>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Image Source="{Binding Image}" Width="44" Height="33" Stretch="Uniform" Margin="0,0,10,0" />
-                                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                                                    </StackPanel>
-                                                </Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                    <ItemsControl DataContext="{Binding BlacklistSearch}" ItemsSource="{Binding Suggestions}"
+                                                  ItemTemplate="{StaticResource SkinSuggestionItemTemplate}" />
                                 </Border>
                             </Popup>
                         </Grid>
@@ -217,10 +302,16 @@
                      same as Blacklist above. -->
                 <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="Watchlist" Style="{StaticResource KickerStyle}" />
-                        <TextBlock Text="Get alerted when a listing matches a watched skin and thresholds (applies immediately)."
-                                   FontSize="{StaticResource FontSizeCaption}" Foreground="{StaticResource TextMutedBrush}"
-                                   TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Watchlist" Style="{StaticResource KickerStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource RoleBadgeStyle}" Background="Transparent"
+                                    BorderBrush="{StaticResource TextMutedBrush}">
+                                <TextBlock Text="ALERTS ONLY &#183; NEVER BUYS" Style="{StaticResource RoleBadgeTextStyle}"
+                                           Foreground="{StaticResource TextMutedBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,0,0,12"
+                                   Text="Notifies you on desktop and Discord when a listing matches one exact skin plus your thresholds. It never buys, and it still alerts on listings the Skin Filter above rejected. Applies immediately, no Save needed." />
 
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -233,8 +324,26 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="SKIN NAME CONTAINS" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBox Margin="0,4,0,0" Style="{StaticResource FieldTextBoxStyle}" Text="{Binding WatchSkinNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="SKIN &#8212; EXACT, FROM THE LIST" Style="{StaticResource FieldLabelStyle}" />
+                                <!-- Same catalog-backed picker as the Blacklist: one behaviour
+                                     (SkinSearchViewModel), one row template. Leave empty to watch any skin. -->
+                                <Grid Margin="0,4,0,0">
+                                    <TextBox x:Name="WatchSkinInputBox" Style="{StaticResource FieldTextBoxStyle}"
+                                             Text="{Binding WatchSearch.Query, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource FieldPlaceholderStyle}"
+                                               Text="Type to search, then click a skin"
+                                               Visibility="{Binding WatchSearch.Query, Converter={StaticResource EmptyToCollapsedConverter}, ConverterParameter=Invert}" />
+                                </Grid>
+                                <Popup IsOpen="{Binding WatchSearch.IsOpen, Mode=TwoWay}" StaysOpen="False"
+                                       PlacementTarget="{Binding ElementName=WatchSkinInputBox}" Placement="Bottom"
+                                       VerticalOffset="4" AllowsTransparency="True" MinWidth="320"
+                                       Width="{Binding ActualWidth, ElementName=WatchSkinInputBox}">
+                                    <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="#2F3033" BorderThickness="1"
+                                            CornerRadius="10" Padding="4">
+                                        <ItemsControl DataContext="{Binding WatchSearch}" ItemsSource="{Binding Suggestions}"
+                                                      ItemTemplate="{StaticResource SkinSuggestionItemTemplate}" />
+                                    </Border>
+                                </Popup>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="MAX PRICE" Style="{StaticResource FieldLabelStyle}" />
@@ -261,18 +370,29 @@
                                 <DataTemplate DataType="vm:WatchlistRow">
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
+                                        <!-- Icon captured when the skin was picked; collapsed for an
+                                             "any skin" watch or an entry saved before icons existed. -->
+                                        <Image Grid.Column="0" Source="{Binding IconUrl}" Width="44" Height="33" Stretch="Uniform"
+                                               VerticalAlignment="Center" Margin="0,0,10,0"
+                                               Visibility="{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding SkinName}" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding ThresholdsLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,2,0,0" />
                                             <TextBlock Text="{Binding LastAlertedLabel}" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,1,0,0" />
+                                            <!-- An entry left over from the old free-form "contains"
+                                                 field can never match now that matching is exact. Say
+                                                 so rather than let it sit here silently never firing. -->
+                                            <TextBlock Text="{Binding UnmatchableHint}" Foreground="{StaticResource StatTrakOrangeBrush}"
+                                                       FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                       Visibility="{Binding NameIsUnmatchable, Converter={StaticResource BoolToVisibilityConverter}}" />
                                         </StackPanel>
-                                        <Button Grid.Column="1" Margin="0,0,8,0" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                        <Button Grid.Column="2" Margin="0,0,8,0" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
                                                 Content="{Binding Enabled, Converter={StaticResource EnabledPausedConverter}}"
                                                 Command="{Binding DataContext.ToggleWatchEnabledCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding Id}" />
-                                        <Button Grid.Column="2" Content="Remove" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
+                                        <Button Grid.Column="3" Content="Remove" Style="{StaticResource GhostButtonStyle}" Padding="10,5"
                                                 Command="{Binding DataContext.DeleteWatchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding Id}" />
                                     </Grid>
@@ -285,7 +405,7 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{Binding SaveStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
                     <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                 </StackPanel>
@@ -301,79 +421,21 @@
                         <TextBlock Text="Scan" Style="{StaticResource KickerStyle}" />
                         <TextBlock Text="SCAN INTERVAL (SECONDS)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding ScanIntervalSeconds, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
-                        <TextBlock Text="MAX PURCHASES PER SCAN" Style="{StaticResource FieldLabelStyle}" />
+                        <!-- "(MIN 1)" is load-bearing, not decoration: 0 is a whole number the field
+                             would otherwise accept, and it silently stops Orbit buying anything at
+                             all. Save rejects it too — this just heads off the mistake. -->
+                        <TextBlock Text="MAX PURCHASES PER SCAN (MIN 1)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding MaxPurchasesPerScan, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
-                        <TextBlock Text="MAX PURCHASES PER DAY" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBlock Text="MAX PURCHASES PER DAY (MIN 1)" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox Text="{Binding MaxPurchasesPerDay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" Margin="0,0,0,12" />
                         <TextBlock Text="DISPLAY CURRENCY" Style="{StaticResource FieldLabelStyle}" />
-                        <TextBox Text="{Binding DisplayCurrency, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
-                    <StackPanel>
-                        <TextBlock Text="Notifications" Style="{StaticResource KickerStyle}" />
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Desktop Notifications" />
-                                <TextBlock Text="Windows notification when a purchase needs approval or completes"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
-                                          IsChecked="{Binding DesktopNotifications}" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Sound Alerts" />
-                                <TextBlock Text="Play a sound for purchases and pending approvals"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
-                                          IsChecked="{Binding SoundAlerts}" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Notify On Every Match" />
-                                <TextBlock Text="Also alert when a listing merely passes your filters (can be noisy)"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeLabel}" Margin="0,2,0,0" />
-                            </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
-                                          IsChecked="{Binding NotifyOnMatch}" />
-                        </Grid>
-
-                        <TextBlock Text="Discord notifications are configured on the Profile page (account icon, top right)."
-                                   Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
-
-                <!-- Backup: exports/imports every non-secret setting (scan, safety, filters,
-                     presets). API keys stay in the encrypted vault and are never exported. -->
-                <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,14">
-                    <StackPanel>
-                        <TextBlock Text="Backup" Style="{StaticResource KickerStyle}" />
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Export Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ExportSettingsCommand}" Margin="0,0,8,0" />
-                            <Button Content="Import Settings" Style="{StaticResource GhostButtonStyle}" Command="{Binding ImportSettingsCommand}" />
-                        </StackPanel>
-                        <TextBlock Text="API keys are stored encrypted on this PC and are never part of an export."
-                                   Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}" Margin="0,8,0,0" />
+                        <ComboBox ItemsSource="{Binding SupportedCurrencies}" SelectedItem="{Binding DisplayCurrency}"
+                                  Style="{StaticResource FieldComboBoxStyle}" />
                     </StackPanel>
                 </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{Binding SaveStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
                     <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                 </StackPanel>
@@ -389,10 +451,15 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Trade Mode" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" />
+                            <!-- Bound to the PERSISTED mode, not the toggle: describing the pending
+                                 toggle let this read "Simulation — no real money moves" while the
+                                 saved setting was still Live and the engine was buying for real. -->
                             <TextBlock Text="Simulation — no real money moves" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                       Visibility="{Binding IsLiveMode, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsLivePersisted, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
                             <TextBlock Text="LIVE — real purchases can execute" Foreground="{StaticResource DangerRedBrush}" FontSize="{StaticResource FontSizeCaption}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}"
-                                       Visibility="{Binding IsLiveMode, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsLivePersisted, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                            <TextBlock Text="Unsaved change — press Save Changes to apply it" Foreground="{StaticResource StatTrakOrangeBrush}" FontSize="{StaticResource FontSizeCaption}"
+                                       Visibility="{Binding HasUnsavedModeChange, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
                         </StackPanel>
                         <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center"
                                       IsChecked="{Binding IsLiveMode, Mode=OneWay}"
@@ -422,10 +489,11 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Purchase Mode" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" FontSize="{StaticResource FontSizeSubheading}" />
+                            <!-- Persisted state, same reason as Trade Mode above. -->
                             <TextBlock Text="Confirmation — you approve each buy" Foreground="{StaticResource TextMutedBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                       Visibility="{Binding IsAutoBuyMode, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsAutoBuyPersisted, Converter={StaticResource InverseBoolToVisibilityConverter}}" Margin="0,2,0,0" />
                             <TextBlock Text="Auto-Buy — executes automatically when every condition passes" Foreground="{StaticResource StatTrakOrangeBrush}" FontSize="{StaticResource FontSizeCaption}"
-                                       Visibility="{Binding IsAutoBuyMode, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
+                                       Visibility="{Binding IsAutoBuyPersisted, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,0" />
                         </StackPanel>
                         <ToggleButton Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" VerticalAlignment="Center" IsChecked="{Binding IsAutoBuyMode}" />
                     </Grid>
@@ -441,14 +509,18 @@
                                 <TextBox Text="{Binding MinProfitPercent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="MAX PURCHASE PRICE" Style="{StaticResource FieldLabelStyle}" />
+                                <!-- The two spend caps are the only OPTIONAL fields here, and blank
+                                     means "no ceiling at all" rather than "use a default" — say so on
+                                     the control, because clearing one of these to start over quietly
+                                     removes the limit on how much real money Orbit may spend. -->
+                                <TextBlock Text="MAX PURCHASE PRICE (USD, BLANK = NO CAP)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxPurchasePrice, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                         </Grid>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="MAX DAILY SPEND" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="MAX DAILY SPEND (USD, BLANK = NO CAP)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Text="{Binding MaxDailySpend, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -460,6 +532,11 @@
                             <TextBlock Text="MIN HISTORICAL SALES" Style="{StaticResource FieldLabelStyle}" />
                             <TextBox Text="{Binding MinHistoricalSales, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBoxStyle}" />
                         </StackPanel>
+                        <!-- Blank and 0 look alike in an empty-ish field but mean opposite things on
+                             the two spend caps, and getting them the wrong way round is expensive in
+                             either direction. -->
+                        <TextBlock Style="{StaticResource CardHintStyle}" Margin="0,12,0,0"
+                                   Text="On the two spend caps, blank means no ceiling and 0 is a real cap of zero that blocks every purchase. Save tells you if a cap ends up unlimited." />
                     </StackPanel>
                 </Border>
 
@@ -479,7 +556,7 @@
                 </Border>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <TextBlock Text="{Binding SaveStatus}" Foreground="{StaticResource SuccessGreenBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding SaveStatus}" Foreground="{Binding SaveStatusIsError, Converter={StaticResource ErrorToBrushConverter}}" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420" />
                     <Button Content="Reset To Recommended" Style="{StaticResource GhostButtonStyle}" Command="{Binding ApplyRecommendedCommand}" Margin="0,0,8,0" />
                     <Button Content="Save Changes" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveCommand}" />
                 </StackPanel>
@@ -491,33 +568,42 @@
               Visibility="{Binding DataContext.SelectedTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource EnumToVisibilityConverter}, ConverterParameter=ListingsTable}">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,10">
-                <Button Content="Refresh" Style="{StaticResource GhostButtonStyle}" Command="{Binding RefreshCommand}" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerRedBrush}" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Visibility="{Binding ErrorMessage, Converter={StaticResource EmptyToCollapsedConverter}}" />
+                <TextBlock Text="Loading…" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <Button Content="Refresh" Style="{StaticResource GhostButtonStyle}" Command="{Binding RefreshCommand}" IsEnabled="{Binding IsLoading, Converter={StaticResource InverseBoolConverter}}" />
             </StackPanel>
             <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="16">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Rows}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="vm:ListingRowDisplay">
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="{Binding SkinName}" />
-                                        <TextBlock FontSize="{StaticResource FontSizeCaption}" Foreground="{StaticResource TextMutedBrush}">
-                                            <Run Text="{Binding Marketplace, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ScanTime, Mode=OneWay}" />
-                                        </TextBlock>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                        <TextBlock Text="{Binding Listed}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" HorizontalAlignment="Right" />
-                                        <TextBlock Text="{Binding ProfitPercent}" HorizontalAlignment="Right" FontSize="{StaticResource FontSizeCaption}"
-                                                   Foreground="{StaticResource SuccessGreenBrush}" />
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                <Grid>
+                    <TextBlock Text="No listings scanned yet — start a scan on the Dashboard to see them here."
+                               Style="{StaticResource EmptyStateTextStyle}" VerticalAlignment="Center"
+                               Visibility="{Binding Rows.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:ListingRowDisplay">
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="{Binding SkinName}" />
+                                            <TextBlock FontSize="{StaticResource FontSizeCaption}" Foreground="{StaticResource TextMutedBrush}">
+                                                <Run Text="{Binding Marketplace, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ScanTime, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                            <TextBlock Text="{Binding Listed}" FontFamily="{StaticResource ManropeExtraBoldFontFamily}" HorizontalAlignment="Right" />
+                                            <TextBlock Text="{Binding ProfitPercent}" HorizontalAlignment="Right" FontSize="{StaticResource FontSizeCaption}"
+                                                       Foreground="{Binding ProfitPercentValue, Converter={StaticResource SignToBrushConverter}}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
 
@@ -558,28 +644,37 @@
             </Border>
 
             <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,10">
-                <Button Content="Refresh" Style="{StaticResource GhostButtonStyle}" Command="{Binding RefreshCommand}" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerRedBrush}" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Visibility="{Binding ErrorMessage, Converter={StaticResource EmptyToCollapsedConverter}}" />
+                <TextBlock Text="Loading…" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <Button Content="Refresh" Style="{StaticResource GhostButtonStyle}" Command="{Binding RefreshCommand}" IsEnabled="{Binding IsLoading, Converter={StaticResource InverseBoolConverter}}" />
             </StackPanel>
             <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="16">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Entries}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="vm:ActivityLogRowDisplay">
-                                <Grid Margin="0,0,0,12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Top" Margin="0,6,0,0"
-                                             Fill="{Binding DotColor, Converter={StaticResource ResourceKeyToBrushConverter}}" />
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" />
-                                        <TextBlock Text="{Binding Time}" FontSize="{StaticResource FontSizeLabel}" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                <Grid>
+                    <TextBlock Text="Nothing logged yet — activity appears here once scanning starts."
+                               Style="{StaticResource EmptyStateTextStyle}" VerticalAlignment="Center"
+                               Visibility="{Binding Entries.Count, Converter={StaticResource CountToEmptyStateVisibilityConverter}}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Entries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:ActivityLogRowDisplay">
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Top" Margin="0,6,0,0"
+                                                 Fill="{Binding DotColor, Converter={StaticResource ResourceKeyToBrushConverter}}" />
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" />
+                                            <TextBlock Text="{Binding Time}" FontSize="{StaticResource FontSizeLabel}" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

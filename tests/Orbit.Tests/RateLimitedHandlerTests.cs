@@ -82,6 +82,65 @@ public class RateLimitedHandlerTests
     }
 
     [Fact]
+    public async Task Http429WithRetryAfterHttpDate_DelaysTheNextRequest()
+    {
+        // Regression: the handler used to read only RetryAfter.Delta and silently fell back to a
+        // fixed 5s when the server sent the HTTP-DATE form, under-waiting against the real backoff.
+        var stub = new StubHandler(call =>
+        {
+            if (call == 1)
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddMilliseconds(300));
+                return response;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using var http = CreateClient(stub, TimeSpan.FromMilliseconds(5));
+
+        await http.GetAsync("http://localhost/test");
+
+        var sw = Stopwatch.StartNew();
+        var second = await http.GetAsync("http://localhost/test");
+        sw.Stop();
+
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.True(sw.ElapsedMilliseconds >= 150, $"expected the date-form Retry-After to delay the next request, took {sw.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public async Task Http429WithPastRetryAfterDate_DoesNotSkipBackoffEntirely()
+    {
+        // A stale/past Retry-After date (or clock skew) must clamp to the safe default, not treat
+        // it as "no wait" (which a raw Date - UtcNow would, going negative).
+        var stub = new StubHandler(call =>
+        {
+            if (call == 1)
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddSeconds(-30));
+                return response;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using var http = CreateClient(stub, TimeSpan.FromMilliseconds(5));
+
+        var first = await http.GetAsync("http://localhost/test");
+        Assert.Equal(HttpStatusCode.TooManyRequests, first.StatusCode);
+
+        // The clamp uses the 5s default; we don't wait the full 5s in a test, just assert the
+        // resolver picked a positive backoff rather than a negative/zero one.
+        Assert.True(RateLimitedHandler.ResolveRetryAfter(BuildDateResponse(DateTimeOffset.UtcNow.AddSeconds(-30))) >= TimeSpan.FromSeconds(1));
+    }
+
+    private static HttpResponseMessage BuildDateResponse(DateTimeOffset date)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter = new RetryConditionHeaderValue(date);
+        return response;
+    }
+
+    [Fact]
     public async Task AlreadyCancelledToken_ThrowsWithoutHangingOrCallingInner()
     {
         var stub = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));

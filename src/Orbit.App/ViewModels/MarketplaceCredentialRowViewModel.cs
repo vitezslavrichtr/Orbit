@@ -29,6 +29,19 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     /// but is otherwise silently skipped, so a new user shouldn't be blocked by them.</summary>
     public string RequirementLabel { get; }
 
+    /// <summary>
+    /// Where to actually get this marketplace's key, and a link to its docs. Empty for rows we have
+    /// no verified instructions for — an approximate path would be worse than none.
+    ///
+    /// This exists because a brand-new user's very first blocker was unanswerable from inside the
+    /// app: the onboarding banner said "add a CSFloat API key" and routed here, where nothing said
+    /// where a key comes from. The one MANDATORY credential had no guidance while the optional
+    /// Discord bot had a full setup link.
+    /// </summary>
+    public string SetupHint { get; }
+    public string SetupUrl { get; }
+    public bool HasSetupHelp => SetupHint.Length > 0;
+
     [ObservableProperty] private string _keyInput = "";
     [ObservableProperty] private string _maskedKey = "";
     [ObservableProperty] private CredentialStatus _status = CredentialStatus.NotConfigured;
@@ -53,19 +66,24 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
         ActivityLogRepository activityLog,
         Func<string?, CancellationToken, Task<(bool Success, string Message)>> testAsync,
         string placeholderHint = "API Key...",
-        bool isRequired = false)
+        bool isRequired = false,
+        string setupHint = "",
+        string setupUrl = "")
     {
         Marketplace = marketplace;
         DisplayName = displayName;
         LogoAsset = logoAsset;
         PlaceholderHint = placeholderHint;
         RequirementLabel = isRequired ? "Required for scanning & purchases" : "Optional — improves pricing accuracy";
+        SetupHint = setupHint;
+        SetupUrl = setupUrl;
         _secretKey = secretKey;
         _vault = vault;
         _activityLog = activityLog;
         _testAsync = testAsync;
 
         RefreshMaskedKey();
+        if (_vault.HasSecret(_secretKey)) StatusMessage = "Saved — not tested yet.";
     }
 
     partial void OnStatusChanged(CredentialStatus value) => OnPropertyChanged(nameof(StatusIconAsset));
@@ -79,7 +97,12 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
-        if (string.IsNullOrWhiteSpace(KeyInput)) return;
+        if (string.IsNullOrWhiteSpace(KeyInput))
+        {
+            Status = CredentialStatus.Failed;
+            StatusMessage = "Paste a key into the field first.";
+            return;
+        }
         _vault.SetSecret(_secretKey, KeyInput.Trim());
         KeyInput = "";
         Status = CredentialStatus.NotConfigured;
@@ -91,6 +114,17 @@ public partial class MarketplaceCredentialRowViewModel : ObservableObject
     [RelayCommand]
     private async Task RemoveAsync()
     {
+        if (!_vault.HasSecret(_secretKey))
+        {
+            StatusMessage = "Nothing saved to remove.";
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            $"Remove the saved {DisplayName} key? Orbit can't recover it — you'll need to paste it again from {DisplayName}.",
+            "Orbit — remove API key", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning);
+        if (confirm != System.Windows.MessageBoxResult.OK) return;
+
         _vault.RemoveSecret(_secretKey);
         Status = CredentialStatus.NotConfigured;
         StatusMessage = "Not configured yet.";
