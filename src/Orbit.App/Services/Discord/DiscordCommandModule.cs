@@ -71,7 +71,7 @@ public sealed class DiscordCommandModule(
             return;
         }
 
-        await scanEngine.StopAsync("Discord");
+        await scanEngine.StopAsync(ScanTrigger.Discord);
         await RespondAsync("Scanner paused.", ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Scanner paused via Discord /pause command.");
     }
@@ -94,7 +94,7 @@ public sealed class DiscordCommandModule(
             return;
         }
 
-        await scanEngine.StartAsync("Discord");
+        await scanEngine.StartAsync(ScanTrigger.Discord);
         await RespondAsync("Scanner resumed.", ephemeral: true);
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Scanner resumed via Discord /resume command.");
     }
@@ -110,7 +110,7 @@ public sealed class DiscordCommandModule(
 
         await activityLog.LogAsync(ActivityEventType.DiscordInteraction, "Emergency stop triggered via Discord /emergencystop command.");
         await settings.TriggerEmergencyStopAsync();
-        await scanEngine.StopAsync("Discord-EmergencyStop");
+        await scanEngine.StopAsync(ScanTrigger.DiscordEmergencyStop);
         await RespondAsync("Emergency stop activated. Scanning and purchasing are halted.", ephemeral: true);
     }
 

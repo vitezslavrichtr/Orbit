@@ -83,7 +83,7 @@ public sealed class ScanEngine(
     /// "Discord" for a /resume command. Purely descriptive: forwarded verbatim on
     /// RunningStateChanged so a listener (the Dashboard) can react differently depending on
     /// whether IT was the one that made this call or something else did.</param>
-    public async Task StartAsync(string source = "Dashboard")
+    public async Task StartAsync(ScanTrigger source = ScanTrigger.Dashboard)
     {
         await _stateGate.WaitAsync().ConfigureAwait(false);
         var started = false;
@@ -126,7 +126,7 @@ public sealed class ScanEngine(
             RunningStateChanged?.Invoke(this, new ScanRunningStateChangedEventArgs(true, source));
     }
 
-    public async Task StopAsync(string source = "Dashboard")
+    public async Task StopAsync(ScanTrigger source = ScanTrigger.Dashboard)
     {
         CancellationTokenSource? cts;
         Task? loopTask;
@@ -170,7 +170,7 @@ public sealed class ScanEngine(
     /// IsRunning guard makes a second call (e.g. StopAsync resuming after the loop already tore
     /// itself down on emergency stop) a no-op.
     /// </summary>
-    private async Task ApplyStoppedStateAsync(string source)
+    private async Task ApplyStoppedStateAsync(ScanTrigger source)
     {
         var raise = false;
         await _stateGate.WaitAsync().ConfigureAwait(false);
@@ -217,7 +217,7 @@ public sealed class ScanEngine(
             var baseError = error?.GetBaseException();
             if (baseError is not null and not OperationCanceledException)
                 ScanError?.Invoke(this, new ScanErrorEventArgs($"Scan loop stopped unexpectedly: {baseError.Message}", baseError));
-            await ApplyStoppedStateAsync("LoopFault").ConfigureAwait(false);
+            await ApplyStoppedStateAsync(ScanTrigger.LoopFault).ConfigureAwait(false);
         }
         catch { /* fault recovery must never itself throw */ }
     }
@@ -230,7 +230,7 @@ public sealed class ScanEngine(
         }
         catch (OperationCanceledException)
         {
-            await ApplyStoppedStateAsync("Cancelled").ConfigureAwait(false);
+            await ApplyStoppedStateAsync(ScanTrigger.Cancelled).ConfigureAwait(false);
             return;
         }
         catch (Exception ex)
@@ -239,7 +239,7 @@ public sealed class ScanEngine(
             // instant the user hits Start, don't fault the whole task (that would wedge
             // IsRunning=true). Surface it and tear down cleanly so Start can simply be retried.
             ScanError?.Invoke(this, new ScanErrorEventArgs($"Could not start scanning: {ex.Message}", ex));
-            await ApplyStoppedStateAsync("StartupFault").ConfigureAwait(false);
+            await ApplyStoppedStateAsync(ScanTrigger.StartupFault).ConfigureAwait(false);
             return;
         }
 
@@ -251,7 +251,7 @@ public sealed class ScanEngine(
                 // Funnel through the same teardown as a manual stop so the UI/Discord resync and
                 // the CTS is disposed — previously this set IsRunning=false inline and returned,
                 // leaving the Dashboard button stuck on "running" and a later Stop click a no-op.
-                await ApplyStoppedStateAsync("EmergencyStop");
+                await ApplyStoppedStateAsync(ScanTrigger.EmergencyStop);
                 return;
             }
 

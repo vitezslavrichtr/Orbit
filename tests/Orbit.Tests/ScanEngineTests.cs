@@ -370,7 +370,7 @@ public sealed class ScanEngineTests : IDisposable
 
         Assert.False(_engine.IsRunning);
         Assert.NotNull(stopEvent);
-        Assert.Equal("EmergencyStop", stopEvent!.Source);
+        Assert.Equal(ScanTrigger.EmergencyStop, stopEvent!.Source);
 
         // And a subsequent StopAsync is a clean no-op (IsRunning already false) — no throw.
         await _engine.StopAsync();
@@ -403,6 +403,37 @@ public sealed class ScanEngineTests : IDisposable
         Assert.False(_engine.IsRunning);
     }
 
+    [Theory]
+    [InlineData(ScanTrigger.Dashboard)]
+    [InlineData(ScanTrigger.Discord)]
+    [InlineData(ScanTrigger.DiscordEmergencyStop)]
+    public async Task RunningStateChanged_ReportsTheTriggerTheCallerPassed(ScanTrigger trigger)
+    {
+        // The Dashboard decides which status text (and whether to latch the emergency-stop
+        // indicator) to show by matching this value, so the trigger must survive the round trip
+        // from caller to event unchanged. It used to be a free-form string compared with ==.
+        var events = new List<ScanRunningStateChangedEventArgs>();
+        _engine.RunningStateChanged += (_, e) => { lock (events) events.Add(e); };
+
+        // Wait until the loop has finished a cycle before stopping. Cancelling while it's still in
+        // its opening activity-log write makes the loop tear ITSELF down as ScanTrigger.Cancelled —
+        // correct behaviour (it really was cancelled mid-startup), but then StopAsync's own teardown
+        // is a no-op and never reports the caller's trigger. Synchronising here tests the normal
+        // path rather than that startup race.
+        var firstScan = new TaskCompletionSource();
+        _engine.ScanCompleted += (_, _) => firstScan.TrySetResult();
+        _client.Listings.Add(BuildProfitableListing("trigger-1"));
+
+        await _engine.StartAsync(trigger);
+        await firstScan.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _engine.StopAsync(trigger);
+
+        ScanRunningStateChangedEventArgs[] seen;
+        lock (events) seen = [.. events];
+        Assert.Contains(seen, e => e.IsRunning && e.Source == trigger);
+        Assert.Contains(seen, e => !e.IsRunning && e.Source == trigger);
+    }
+
     [Fact]
     public async Task ConcurrentStartStop_FromManyThreads_NeverThrowsAndSettlesStopped()
     {
@@ -414,8 +445,8 @@ public sealed class ScanEngineTests : IDisposable
         var tasks = new List<Task>();
         for (var i = 0; i < 40; i++)
         {
-            tasks.Add(Task.Run(() => _engine.StartAsync("A")));
-            tasks.Add(Task.Run(() => _engine.StopAsync("B")));
+            tasks.Add(Task.Run(() => _engine.StartAsync(ScanTrigger.Dashboard)));
+            tasks.Add(Task.Run(() => _engine.StopAsync(ScanTrigger.Discord)));
         }
 
         await Task.WhenAll(tasks); // rethrows if any lifecycle call threw
